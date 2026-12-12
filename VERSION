@@ -1,0 +1,11 @@
+# Pinned kernel source for EmberKen, the FlairiumOS Ember kernel.
+# Match Alpine linux-lts in the rootfs (base/kde-rootfs/boot/config-*).
+# Bump this when Alpine bumps linux-lts; see docs/custom-kernel.md
+# "Security update cadence". Never float on "latest".
+KERNEL_VERSION=6.12.121
+KERNEL_SERIES=6.12
+# sha256 of linux-6.12.121.tar.xz from kernel.org. Fill/verify on first
+# workflow run (the workflow prints the actual hash and fails closed if
+# this is set and mismatches). Empty = workflow records hash in artifact.
+KERNEL_TARBALL_SHA256=
+LOCALVERSION=-flarium-ember

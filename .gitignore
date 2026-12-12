@@ -1,0 +1,13 @@
+# Kernel build outputs (GitHub Actions artifacts, never committed)
+linux-*/
+*.tar.xz
+out/
+*.ko
+*.o
+.config
+.config.old
+System.map
+vmlinux
+bzImage
+modules-root/
+.ccache/
