@@ -7,9 +7,10 @@
 # after a push touching config, or by hand:
 # GitHub repo -> Actions -> "Build EmberKen kernel" -> Run workflow.
 #
-# What it builds: pinned upstream LTS (VERSION, matching Alpine
-# linux-lts) + Alpine's config (base-alpine-lts.config) + our
-# fragments (config.d/*.config). Output artifact:
+# What it builds: the Linux kernel source in this repo (EmberKen fork,
+# upstream base in VERSION, matching Alpine linux-lts) + Alpine's
+# config (base-alpine-lts.config) + our fragments (config.d/*.config).
+# Output artifact:
 # vmlinuz-flarium-ember, modules tarball, final .config, SHA256SUMS.
 # The disk image still ships Alpine's prebuilt kernel by default; this
 # kernel is the opt-in second GRUB entry until it earns default.
@@ -20,11 +21,6 @@ name: Build EmberKen kernel
 on:
   push:
     branches: [main]
-    paths:
-      - "VERSION"
-      - "config.d/**"
-      - "base-alpine-lts.config"
-      - ".github/workflows/build-kernel.yml"
   workflow_dispatch:
 
 concurrency:
@@ -57,7 +53,7 @@ jobs:
           echo "version=$KERNEL_VERSION" >> "$GITHUB_OUTPUT"
           echo "series=$KERNEL_SERIES" >> "$GITHUB_OUTPUT"
           echo "localversion=$LOCALVERSION" >> "$GITHUB_OUTPUT"
-          echo "sha256=$KERNEL_TARBALL_SHA256" >> "$GITHUB_OUTPUT"
+          echo "upstream=$UPSTREAM_TAG" >> "$GITHUB_OUTPUT"
           echo "Building linux-$KERNEL_VERSION$LOCALVERSION"
 
       - name: Install build deps
@@ -67,32 +63,6 @@ jobs:
             build-essential bc bison flex libssl-dev libelf-dev \
             dwarves ccache xz-utils kmod rsync
           gcc --version | head -1
-
-      - name: Cache kernel tarball
-        uses: actions/cache@v4
-        with:
-          path: linux-${{ steps.pin.outputs.version }}.tar.xz
-          key: kernel-tarball-${{ steps.pin.outputs.version }}
-
-      - name: Fetch pinned kernel source
-        run: |
-          set -eu
-          V="${{ steps.pin.outputs.version }}"
-          S="${{ steps.pin.outputs.series }}"
-          if [ ! -f "linux-$V.tar.xz" ]; then
-            curl -fLO "https://cdn.kernel.org/pub/linux/kernel/v${S%%.*}.x/linux-$V.tar.xz"
-          fi
-          ACTUAL="$(sha256sum "linux-$V.tar.xz" | cut -d' ' -f1)"
-          echo "tarball sha256: $ACTUAL"
-          PINNED="${{ steps.pin.outputs.sha256 }}"
-          if [ -n "$PINNED" ] && [ "$PINNED" != "$ACTUAL" ]; then
-            echo "::error::tarball hash mismatch: pinned $PINNED, got $ACTUAL"
-            exit 1
-          fi
-          if [ -z "$PINNED" ]; then
-            echo "::warning::KERNEL_TARBALL_SHA256 empty in VERSION; pin $ACTUAL"
-          fi
-          tar -xf "linux-$V.tar.xz"
 
       - name: Cache ccache
         uses: actions/cache@v4
@@ -105,14 +75,12 @@ jobs:
       - name: Configure (Alpine base + Flarium fragments)
         run: |
           set -eu
-          V="${{ steps.pin.outputs.version }}"
-          cd "linux-$V"
-          cp ../base-alpine-lts.config .config
+          cp base-alpine-lts.config .config
           # Alpine's signing key path doesn't exist here; generate our own
           # ephemeral module-signing key (secure-boot signing is separate,
           # see docs/custom-kernel.md).
           ./scripts/config --set-str CONFIG_MODULE_SIG_KEY "certs/signing_key.pem"
-          for frag in ../config.d/*.config; do
+          for frag in config.d/*.config; do
             echo "merging $frag"
             ./scripts/kconfig/merge_config.sh -m .config "$frag"
           done
@@ -125,8 +93,6 @@ jobs:
       - name: Build bzImage + modules
         run: |
           set -eu
-          V="${{ steps.pin.outputs.version }}"
-          cd "linux-$V"
           export PATH="/usr/lib/ccache:$PATH"
           ccache --max-size=2G
           make -j"$(nproc)" bzImage modules
@@ -137,13 +103,12 @@ jobs:
           set -eu
           V="${{ steps.pin.outputs.version }}"
           LV="${{ steps.pin.outputs.localversion }}"
-          cd "linux-$V"
-          mkdir -p ../out
-          cp arch/x86/boot/bzImage "../out/vmlinuz-$V$LV"
-          cp .config "../out/config-$V$LV"
-          make modules_install INSTALL_MOD_PATH="$PWD/../out/modules-root"
-          tar -C ../out/modules-root -czf "../out/modules-$V$LV.tar.gz" lib/modules
-          cd ../out
+          mkdir -p out
+          cp arch/x86/boot/bzImage "out/vmlinuz-$V$LV"
+          cp .config "out/config-$V$LV"
+          make modules_install INSTALL_MOD_PATH="$PWD/out/modules-root"
+          tar -C out/modules-root -czf "out/modules-$V$LV.tar.gz" lib/modules
+          cd out
           sha256sum "vmlinuz-$V$LV" "modules-$V$LV.tar.gz" "config-$V$LV" > SHA256SUMS
           cat SHA256SUMS
           ls -lh

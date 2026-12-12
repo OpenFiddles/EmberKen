@@ -3,10 +3,10 @@ EmberKen license notes
 
 The Linux kernel itself is licensed under the GNU General Public
 License version 2 (GPL-2.0), as stated in the kernel source tree
-(COPYING / LICENSES/preferred/GPL-2.0 in the pinned tarball from
-kernel.org). EmberKen's build artifacts — vmlinuz and modules — are
-GPL-2.0 kernel binaries; corresponding source is the pinned upstream
-release named in VERSION plus the configuration in this repository.
+(see COPYING and LICENSES/ in this tree). EmberKen's build artifacts — vmlinuz and modules — are
+GPL-2.0 kernel binaries; corresponding source is this repository:
+the upstream release named in VERSION, merged in full, plus
+EmberKen's commits and configuration on top.
 
 Alpine Linux's linux-lts configuration (base-alpine-lts.config) is
 reproduced from Alpine's kernel packaging for configuration purposes.
