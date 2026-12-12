@@ -42,6 +42,11 @@ jobs:
         # gcc-aarch64-linux-gnu + ARCH=arm64; fragments are arch-neutral
         # except 10-desktop built-ins, which apply there too).
         arch: [x86_64]
+        # Profile axis lands here (docs/kernel-profiles.md): desktop
+        # first, merging config.d/profiles/<profile>.config after the
+        # common fragments. Not enabled yet -- profile fragments are
+        # stubs and the current run must not be disturbed.
+        # profile: [desktop]
     steps:
       - uses: actions/checkout@v4
 

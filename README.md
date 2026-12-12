@@ -27,6 +27,10 @@ what EmberKen changes versus upstream.
   *what*. This is the whole customization surface.
 - **Rationale & menu:** [`docs/custom-kernel.md`](docs/custom-kernel.md) —
   what we customize, what we deliberately don't, and the update cadence.
+- **Profiles & trimming:** [`docs/kernel-profiles.md`](docs/kernel-profiles.md) —
+  EmberKen is the base for every future OpenFiddles OS (desktop,
+  Mobile, camera, TV); the base stays full, cuts are per profile,
+  and AirCake delivers extra modules on demand.
 
 ## Building
 
