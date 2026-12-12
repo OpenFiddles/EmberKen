@@ -152,7 +152,11 @@ jobs:
           mkdir -p out
           cp arch/x86/boot/bzImage "out/vmlinuz-$V$LV"
           cp .config "out/config-$V$LV"
-          make modules_install INSTALL_MOD_PATH="$PWD/out/modules-root"
+          # Strip the modules the way Alpine ships them. CONFIG_DEBUG_INFO=y
+          # leaves about 5 GB of debug data in the .ko files, which made the
+          # tarball 1.6 GB instead of about 100 MB and cannot fit in a 4 GB
+          # image build.
+          make modules_install INSTALL_MOD_PATH="$PWD/out/modules-root" INSTALL_MOD_STRIP=1
           tar -C out/modules-root -czf "out/modules-$V$LV.tar.gz" lib/modules
           cd out
           sha256sum "vmlinuz-$V$LV" "modules-$V$LV.tar.gz" "config-$V$LV" > SHA256SUMS
