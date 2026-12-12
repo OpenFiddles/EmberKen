@@ -2,6 +2,9 @@
 
 **EmberKen is the kernel for [FlairiumOS](https://gitlab.com/openfiddles/FlairiumOS)**
 (release name: **Ember**), an [OpenFiddles](https://github.com/OpenFiddles) project.
+EmberKen is just the kernel — the OS itself lives in the separate
+FlairiumOS project, which ships Alpine's prebuilt kernel and will
+consume EmberKen's artifact once it proves itself on real hardware.
 
 It is not a fork of Linux. It is a pinned upstream LTS kernel, built
 with Alpine Linux's `linux-lts` configuration plus a small set of
