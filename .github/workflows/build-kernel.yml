@@ -22,11 +22,23 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+    # Docs/assets-only pushes must not burn a 40-minute kernel build
+    # (and, with cancel-in-progress, kill the build that matters).
+    paths-ignore:
+      - 'docs/**'
+      - 'assets/**'
+      - '**/*.md'
   workflow_dispatch:
 
+# NEVER cancel a running kernel build: a cancelled run saves no
+# ccache, so the next run restarts cold (2026-12-12: three builds
+# cancelled in a row by rapid merges + a manual dispatch, 0
+# artifacts). Queue instead: GitHub keeps one pending run per
+# group, so intermediate queued builds are superseded while the
+# running build finishes and warms the cache.
 concurrency:
   group: build-kernel-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: write  # release job publishes kernel artifacts
@@ -73,12 +85,19 @@ jobs:
             dwarves ccache xz-utils kmod rsync
           gcc --version | head -1
 
-      - name: Cache ccache
-        uses: actions/cache@v4
+      # Restore/save split + run-unique key: actions/cache only
+      # saves on an exact-key MISS, so a stable key froze the cache
+      # at its first (cold/partial) state forever. Unique key per
+      # run + restore-keys prefix = always restore the newest
+      # cache, always save the warmed one. Explicit save step with
+      # if: always() also persists ccache after a failed build.
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ccache
-          key: kernel-ccache-${{ steps.pin.outputs.version }}-${{ hashFiles('config.d/*.config', 'base-alpine-lts.config') }}
+          key: kernel-ccache-${{ matrix.arch }}-${{ steps.pin.outputs.version }}-${{ github.run_id }}
           restore-keys: |
+            kernel-ccache-${{ matrix.arch }}-${{ steps.pin.outputs.version }}-
             kernel-ccache-${{ steps.pin.outputs.version }}-
 
       - name: Configure (Alpine base + Flarium fragments)
@@ -100,12 +119,30 @@ jobs:
           grep -q 'CONFIG_LOCALVERSION="${{ steps.pin.outputs.localversion }}"' .config
 
       - name: Build bzImage + modules
+        env:
+          CCACHE_DIR: /home/runner/.cache/ccache
+          # Kernel builds embed timestamps/paths; without sloppiness
+          # ccache misses on __DATE__/__TIME__ and absolute paths.
+          CCACHE_SLOPPINESS: time_macros,include_file_mtime,include_file_ctime,file_macro
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_COMPILERCHECK: content
         run: |
           set -eu
-          export PATH="/usr/lib/ccache:$PATH"
-          ccache --max-size=2G
-          make -j"$(nproc)" bzImage modules
-          ccache --show-stats | head -20
+          mkdir -p "$CCACHE_DIR"
+          ccache --max-size=4G
+          ccache --zero-stats
+          # Explicit compiler launcher: PATH shims (/usr/lib/ccache)
+          # are not guaranteed on the runner image, and a silent
+          # miss means a cold build that still looks cached.
+          make -j"$(nproc)" CC="ccache gcc" HOSTCC="ccache gcc" bzImage modules
+          ccache --show-stats
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ccache
+          key: kernel-ccache-${{ matrix.arch }}-${{ steps.pin.outputs.version }}-${{ github.run_id }}
 
       - name: Package artifact
         run: |
