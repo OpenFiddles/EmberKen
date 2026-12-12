@@ -104,12 +104,14 @@ identity, boot shape, and owning our update cadence. Ranked menu:
   `base-alpine-lts.config` (refresh on version bump).
 - **Fragments:** `config.d/*.config`, merged in filename order
   with the kernel's own `merge_config.sh`. One topic per file,
-  comment the *why*. This is the entire customization surface —
-  reviewable in a diff, no source patches.
-- **Pin:** `VERSION` — version + tarball sha256. Workflow
-  fails closed on hash mismatch; never floats on "latest".
+  comment the *why*. Fragments first; source patches only when a
+  fragment can't express it, as commits on top of the upstream merge.
+- **Source:** full Linux tree in this repo (EmberKen fork), imported
+  from the upstream tag in `VERSION` (squashed import, tree
+  identical). Track 6.12.y stable: import each new release tree,
+  merge it, bump `VERSION`, never float on "latest".
 - **CI:** `.github/workflows/build-kernel.yml` — triggers on
-  config pushes + manual dispatch, ccache, artifact =
+  main pushes + manual dispatch, builds in-repo source, ccache, artifact =
   `vmlinuz-<ver>-flarium-ember` + modules tarball + final `.config` +
   `SHA256SUMS`, 30-day retention. Full build on a GitHub runner is
   roughly 20–45 min cold, much less with ccache.

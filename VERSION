@@ -4,8 +4,7 @@
 # "Security update cadence". Never float on "latest".
 KERNEL_VERSION=6.12.121
 KERNEL_SERIES=6.12
-# sha256 of linux-6.12.121.tar.xz from kernel.org. Fill/verify on first
-# workflow run (the workflow prints the actual hash and fails closed if
-# this is set and mismatches). Empty = workflow records hash in artifact.
-KERNEL_TARBALL_SHA256=
+# Upstream base merged into this repo (full source tree, not a tarball).
+UPSTREAM_COMMIT=9d1a0a88d90ae4f45ec1a123b0a20ffd35ae54e4
+UPSTREAM_TAG=v6.12.121
 LOCALVERSION=-flarium-ember

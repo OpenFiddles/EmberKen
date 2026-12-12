@@ -6,10 +6,15 @@ EmberKen is just the kernel — the OS itself lives in the separate
 FlairiumOS project, which ships Alpine's prebuilt kernel and will
 consume EmberKen's artifact once it proves itself on real hardware.
 
-It is not a fork of Linux. It is a pinned upstream LTS kernel, built
-with Alpine Linux's `linux-lts` configuration plus a small set of
-Flarium config fragments — identity, boot shape, and desktop tuning,
-with no carried source patches unless a fragment can't express it.
+EmberKen is a fork of the Linux kernel: the full upstream LTS source
+tree lives in this repository (imported from Linux **6.12.121**,
+upstream commit `9d1a0a88d90a`; tree identical to upstream,
+full upstream history not carried), built with Alpine Linux's
+`linux-lts` configuration plus a small set of Flarium config
+fragments — identity, boot shape, and desktop tuning. Source
+patches, when a fragment can't express a change, land as ordinary
+commits on top of the upstream merge, so `git log` shows exactly
+what EmberKen changes versus upstream.
 
 - **Pinned version:** Linux **6.12.121** (matches Alpine 3.22
   `linux-lts` in the FlairiumOS rootfs), `LOCALVERSION=-flarium-ember`,
@@ -27,18 +32,27 @@ with no carried source patches unless a fragment can't express it.
 
 GitHub Actions builds it — no local kernel compile needed:
 
-- Push a change to `VERSION`, `config.d/**`, or
-  `base-alpine-lts.config` on `main`, or run it by hand:
+- Push a change to `main` (kernel source, `VERSION`, `config.d/**`,
+  or `base-alpine-lts.config`), or run it by hand:
   GitHub repo → **Actions → "Build EmberKen kernel" → Run workflow**.
-- The workflow fetches the pinned tarball from kernel.org, verifies
-  its SHA-256 against `VERSION` (fails closed on mismatch), merges
-  the fragments with the kernel's own `merge_config.sh`, builds
+- The workflow builds from the kernel source in this repository —
+  no tarball download — merges the fragments with the kernel's own
+  `merge_config.sh`, builds
   `bzImage` + modules with ccache, and uploads an artifact:
   `vmlinuz-6.12.121-flarium-ember`, modules tarball, final `.config`,
   and `SHA256SUMS` (30-day retention).
 
 Source of truth is **GitLab** (`openfiddles/EmberKen`); **GitHub**
 (`OpenFiddles/EmberKen`) is the push mirror where Actions runs.
+
+## Tracking upstream
+
+EmberKen tracks the upstream **6.12.y stable** series. When a new
+6.12.y release lands (or Alpine bumps `linux-lts`), import the new
+upstream release tree as a squashed commit, merge it into `main`,
+resolve any conflicts with our commits, bump `VERSION`, and push —
+GitLab first, mirror carries it to GitHub. Never float on "latest"; every build names its exact
+upstream base in `VERSION`.
 
 ## Fallback rule
 
