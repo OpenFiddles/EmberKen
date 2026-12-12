@@ -27,6 +27,10 @@ what EmberKen changes versus upstream.
   *what*. This is the whole customization surface.
 - **Rationale & menu:** [`docs/custom-kernel.md`](docs/custom-kernel.md) —
   what we customize, what we deliberately don't, and the update cadence.
+- **Profiles & trimming:** [`docs/kernel-profiles.md`](docs/kernel-profiles.md) —
+  EmberKen is the base for every future OpenFiddles OS (desktop,
+  Mobile, camera, TV); the base stays full, cuts are per profile,
+  and AirCake delivers extra modules on demand.
 
 ## Building
 
@@ -40,7 +44,10 @@ GitHub Actions builds it — no local kernel compile needed:
   `merge_config.sh`, builds
   `bzImage` + modules with ccache, and uploads an artifact:
   `vmlinuz-6.12.121-flarium-ember`, modules tarball, final `.config`,
-  and `SHA256SUMS` (30-day retention).
+  and `SHA256SUMS` (30-day retention) — and publishes a **GitHub
+  Release** with those files: a pre-release
+  (`ember-<version>-<sha>`) on every successful `main` build, a full
+  release on `v*` tags.
 
 Source of truth is **GitLab** (`openfiddles/EmberKen`); **GitHub**
 (`OpenFiddles/EmberKen`) is the push mirror where Actions runs.

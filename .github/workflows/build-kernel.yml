@@ -21,6 +21,7 @@ name: Build EmberKen kernel
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 concurrency:
@@ -28,12 +29,15 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write  # release job publishes kernel artifacts
 
 jobs:
   kernel:
     name: Kernel ${{ matrix.arch }}
     runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.pin.outputs.version }}
+      localversion: ${{ steps.pin.outputs.localversion }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
@@ -42,6 +46,11 @@ jobs:
         # gcc-aarch64-linux-gnu + ARCH=arm64; fragments are arch-neutral
         # except 10-desktop built-ins, which apply there too).
         arch: [x86_64]
+        # Profile axis lands here (docs/kernel-profiles.md): desktop
+        # first, merging config.d/profiles/<profile>.config after the
+        # common fragments. Not enabled yet -- profile fragments are
+        # stubs and the current run must not be disturbed.
+        # profile: [desktop]
     steps:
       - uses: actions/checkout@v4
 
@@ -119,3 +128,63 @@ jobs:
           name: emberken-kernel-${{ steps.pin.outputs.version }}${{ steps.pin.outputs.localversion }}-${{ matrix.arch }}
           path: out/
           retention-days: 30
+
+  release:
+    name: Publish kernel release
+    needs: kernel
+    # Tags publish a real release; successful main builds publish a
+    # pre-release so every kernel is downloadable, not just an
+    # expiring Actions artifact. Manual runs off main don't release.
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download kernel artifact
+        uses: actions/download-artifact@v4
+        with:
+          pattern: emberken-kernel-*
+          path: out
+          merge-multiple: true
+
+      - name: Compute release tag
+        id: rel
+        run: |
+          set -eu
+          V="${{ needs.kernel.outputs.version }}"
+          LV="${{ needs.kernel.outputs.localversion }}"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+            echo "name=EmberKen $V$LV (${{ github.ref_name }})" >> "$GITHUB_OUTPUT"
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          else
+            SHORT="$(echo "${{ github.sha }}" | cut -c1-7)"
+            echo "tag=ember-$V-$SHORT" >> "$GITHUB_OUTPUT"
+            echo "name=EmberKen $V$LV ($SHORT, pre-release)" >> "$GITHUB_OUTPUT"
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          fi
+          ls -lh out
+          cat out/SHA256SUMS
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.rel.outputs.tag }}
+          name: ${{ steps.rel.outputs.name }}
+          prerelease: ${{ steps.rel.outputs.prerelease }}
+          files: |
+            out/vmlinuz-*
+            out/modules-*.tar.gz
+            out/config-*
+            out/SHA256SUMS
+          body: |
+            EmberKen kernel **${{ needs.kernel.outputs.version }}${{ needs.kernel.outputs.localversion }}**
+            (Linux ${{ needs.kernel.outputs.version }} + Alpine linux-lts config + Flarium fragments).
+
+            Assets: `vmlinuz` kernel, modules tarball, final `.config`, `SHA256SUMS`.
+            Verify before use: `sha256sum -c SHA256SUMS`.
+
+            Fallback rule: FlairiumOS images keep Alpine's prebuilt kernel
+            as the second GRUB entry until EmberKen boots on real hardware.
+            Source of truth is GitLab `openfiddles/EmberKen`; this GitHub
+            repo is the push mirror where Actions builds and releases.

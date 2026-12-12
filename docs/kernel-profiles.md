@@ -1,0 +1,97 @@
+# EmberKen profiles: one base, cut per device, AirCake on demand
+
+EmberKen is the base kernel for **all** future OpenFiddles OSes —
+desktop, Mobile, camera OS, TV OS, and whatever comes next. That
+vision decides how trimming works:
+
+1. **The base stays full.** The source tree in this repo is complete
+   upstream Linux. Nothing is deleted from the repo to make a build
+   smaller; a driver we cut today is still here tomorrow.
+2. **Cut per profile, not from the base.** Each device class builds
+   with its own config fragment on top of the common fragments, so a
+   camera kernel doesn't carry TV tuners and a TV kernel doesn't
+   carry desktop RAID drivers.
+3. **AirCake delivers the rest on demand.** Extra kernel modules and
+   drivers ship as AirCake packages, built from this same source for
+   the exact running kernel, and install when hardware shows up —
+   plug in something weird, AirCake fetches its module. That is why
+   flashing a TV requires network: the flashed base is tiny, then
+   AirCake pulls the TV profile, drivers, and apps for that exact
+   hardware. Small images, nothing lost forever.
+
+Honest mechanics: a module that is configured out of a profile build
+does not exist until something builds it. On-demand modules are
+therefore separate AirCake package builds from this source (same
+`VERSION` pin, same config), not magic — the package repo carries
+them, the kernel build here stays lean.
+
+## Fragment layout
+
+Merged in filename order by the workflow (`merge_config.sh`):
+
+| Fragment | Applies to | What |
+| --- | --- | --- |
+| `config.d/00-branding.config` | all | `-flarium-ember` identity |
+| `config.d/10-desktop.config` | all (for now) | boot shape, zram, built-in storage/virtio |
+| `config.d/20-rust-ready.config` | all | Rust-in-kernel, deliberately off |
+| `config.d/30-trim-common.config` | all | dead for **every** profile (below) |
+| `config.d/profiles/<name>.config` | one profile | per-device cuts; stubs today |
+
+Profile fragments are **not** merged by the current workflow — the
+glob is `config.d/*.config`, and `profiles/` sits below it on
+purpose. They become real when the workflow grows a profile matrix
+(desktop first, since FlairiumOS desktop is the proving ground).
+
+## Common trim (`30-trim-common.config`)
+
+Only what no profile can plausibly need, each justified in the
+fragment itself:
+
+- **Dead networking:** ISDN, ATM, FDDI, Phonet, InfiniBand/RDMA
+  (datacenter fabric; Ethernet + WiFi cover every profile).
+- **Dead buses:** PCMCIA/CardBus, parallel port, FireWire (old
+  camcorders become an AirCake on-demand module if ever needed).
+- **Filesystems nobody installs on:** ReiserFS, JFS, NILFS2,
+  GFS2/OCFS2/Ceph/OrangeFS/Coda (clustered), HFS/EFS/OMFS/HPFS/
+  SysV/UFS/Minix/ROMFS (museum), old NTFS (NTFS3 kept), ext2/ext3
+  drivers (ext4 mounts them).
+- **Debug weight:** `DEBUG_DEVRES`. `DEBUG_INFO`/BTF deliberately
+  kept — BTF powers eBPF CO-RE and the future sched-ext scheduler;
+  revisit at a dev/release split.
+
+Kept on purpose: WiFi, GPU/DRM, audio, NVMe, USB, virtio, binder
+(Waydroid), ext4/Btrfs/F2FS, touchscreen, Bluetooth, game
+controllers, media/camera (camera + TV), IIO sensors, NFC, CAN.
+
+Size of the cut, measured against `base-alpine-lts.config`
+(3,598 modules): the killed roots cover **72 modules + 25 built-in
+symbols** as an upper bound; dependent symbols drop at
+`olddefconfig` in the Actions build. Modest on purpose — the big
+wins are per-profile (a camera build sheds most of the tree), and
+every common cut must be safe for hardware we haven't met yet.
+
+## Profiles
+
+- **desktop** — FlairiumOS Full/Light. Keeps webcam, KVM host,
+  printers, controllers. Cuts TV/radio tuners; server RAID/NIC
+  trimming measured before it lands.
+- **mobile** — Plasma Mobile. Keeps touchscreen, sensors, NFC,
+  binder, F2FS, USB gadget. Cuts wired-Ethernet vendor tree, PATA,
+  RAID, tuners (after a real-hardware boot test).
+- **camera** — smallest EmberKen: sensors, WiFi, SD/eMMC, preview
+  GPU, gyro. Proves the model.
+- **tv** — DVB tuner where present, HDMI-CEC, media decode,
+  Bluetooth remote. Network required at flash/first boot by design
+  (AirCake pulls the rest).
+
+## Workflow matrix (planned, not yet)
+
+`.github/workflows/build-kernel.yml` builds one `x86_64` kernel
+today. The matrix grows a `profile` axis —
+`arch × profile`, merging `config.d/profiles/<profile>.config`
+after the common fragments, artifact named
+`emberken-kernel-<version>-<profile>-<arch>`. Desktop lands first;
+mobile/camera/TV join with their aarch64 image work. Until then the
+profile fragments are reviewed stubs, and the fallback rule is
+unchanged: Alpine's prebuilt kernel stays the second GRUB entry
+until EmberKen boots on real hardware.
