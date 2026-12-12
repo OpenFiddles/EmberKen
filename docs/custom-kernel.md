@@ -106,9 +106,10 @@ identity, boot shape, and owning our update cadence. Ranked menu:
   with the kernel's own `merge_config.sh`. One topic per file,
   comment the *why*. Fragments first; source patches only when a
   fragment can't express it, as commits on top of the upstream merge.
-- **Source:** full Linux tree in this repo (EmberKen fork), merged
-  from the upstream tag in `VERSION`. Track 6.12.y stable: merge
-  each new upstream tag, bump `VERSION`, never float on "latest".
+- **Source:** full Linux tree in this repo (EmberKen fork), imported
+  from the upstream tag in `VERSION` (squashed import, tree
+  identical). Track 6.12.y stable: import each new release tree,
+  merge it, bump `VERSION`, never float on "latest".
 - **CI:** `.github/workflows/build-kernel.yml` — triggers on
   main pushes + manual dispatch, builds in-repo source, ccache, artifact =
   `vmlinuz-<ver>-flarium-ember` + modules tarball + final `.config` +

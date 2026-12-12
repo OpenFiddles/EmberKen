@@ -7,8 +7,9 @@ FlairiumOS project, which ships Alpine's prebuilt kernel and will
 consume EmberKen's artifact once it proves itself on real hardware.
 
 EmberKen is a fork of the Linux kernel: the full upstream LTS source
-tree lives in this repository (merged from Linux **6.12.121**,
-upstream commit `9d1a0a88d90a`), built with Alpine Linux's
+tree lives in this repository (imported from Linux **6.12.121**,
+upstream commit `9d1a0a88d90a`; tree identical to upstream,
+full upstream history not carried), built with Alpine Linux's
 `linux-lts` configuration plus a small set of Flarium config
 fragments — identity, boot shape, and desktop tuning. Source
 patches, when a fragment can't express a change, land as ordinary
@@ -47,10 +48,10 @@ Source of truth is **GitLab** (`openfiddles/EmberKen`); **GitHub**
 ## Tracking upstream
 
 EmberKen tracks the upstream **6.12.y stable** series. When a new
-6.12.y release lands (or Alpine bumps `linux-lts`), merge the new
-upstream tag into `main`, resolve any conflicts with our commits,
-bump `VERSION`, and push — GitLab first, mirror carries it to
-GitHub. Never float on "latest"; every build names its exact
+6.12.y release lands (or Alpine bumps `linux-lts`), import the new
+upstream release tree as a squashed commit, merge it into `main`,
+resolve any conflicts with our commits, bump `VERSION`, and push —
+GitLab first, mirror carries it to GitHub. Never float on "latest"; every build names its exact
 upstream base in `VERSION`.
 
 ## Fallback rule
