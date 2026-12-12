@@ -44,7 +44,10 @@ GitHub Actions builds it — no local kernel compile needed:
   `merge_config.sh`, builds
   `bzImage` + modules with ccache, and uploads an artifact:
   `vmlinuz-6.12.121-flarium-ember`, modules tarball, final `.config`,
-  and `SHA256SUMS` (30-day retention).
+  and `SHA256SUMS` (30-day retention) — and publishes a **GitHub
+  Release** with those files: a pre-release
+  (`ember-<version>-<sha>`) on every successful `main` build, a full
+  release on `v*` tags.
 
 Source of truth is **GitLab** (`openfiddles/EmberKen`); **GitHub**
 (`OpenFiddles/EmberKen`) is the push mirror where Actions runs.
