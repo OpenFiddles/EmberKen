@@ -1,93 +1,104 @@
 #!/usr/bin/env python3
-"""Regenerate Ember logo assets from Alyshia's original art.
+"""Regenerate logo assets from the approved source art in this directory.
 
-    python3 assets/logo/generate.py            # from ember-logo-original.jpg
-    python3 assets/logo/generate.py new-art.png
-
-Her design: yellow/orange flame with an orange E, black outline. This only
-removes the white background (flood fill from the edges), trims, and renders
-sizes -- it does not redraw or "fix" her character. Solid Ember, no liquid
-glass. Needs Pillow (build-host only, never shipped in the image/kernel).
+EmberKen: Alyshia's flame with a glowing ember-gem E.
+FlairiumOS: cursive wordmark (spelling verified FlairiumOS), flame dot.
+Only backgrounds are removed / sizes rendered. Pillow, build-host only.
 """
+import os, shutil
 from collections import deque
-import os
-import sys
-
 from PIL import Image, ImageFilter
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.dirname(os.path.dirname(HERE))
-
-
-def transparent_trimmed(src_path):
-    src = Image.open(src_path).convert("RGB")
-    w, h = src.size
-    px = src.load()
-
-    def is_bg(p):
-        return min(p) > 205 and max(p) - min(p) < 45  # near-white, low saturation
-
-    seen = bytearray(w * h)
-    q = deque()
-    border = [(x, 0) for x in range(w)] + [(x, h - 1) for x in range(w)] + \
-             [(0, y) for y in range(h)] + [(w - 1, y) for y in range(h)]
-    for x, y in border:
-        if is_bg(px[x, y]) and not seen[y * w + x]:
-            seen[y * w + x] = 1
-            q.append((x, y))
-    while q:
-        x, y = q.popleft()
-        for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
-            if 0 <= nx < w and 0 <= ny < h and not seen[ny * w + nx] \
-                    and is_bg(px[nx, ny]):
-                seen[ny * w + nx] = 1
-                q.append((nx, ny))
-    alpha = Image.new("L", (w, h), 255)
-    ap = alpha.load()
+HERE=os.path.dirname(os.path.abspath(__file__))
+REPO=os.path.dirname(os.path.dirname(HERE))
+GEM=os.path.join(HERE,"emberken-gem-original.webp")
+WORD=os.path.join(HERE,"flairiumos-wordmark-original.webp")
+REPOS=[REPO]
+def gem_transparent():
+    src=Image.open(GEM).convert("RGB"); w,h=src.size; px=src.load()
+    def bg(p): return min(p)>205 and max(p)-min(p)<45
+    seen=bytearray(w*h); q=deque()
+    for x in range(w):
+        for y in (0,h-1):
+            if bg(px[x,y]) and not seen[y*w+x]: seen[y*w+x]=1; q.append((x,y))
     for y in range(h):
+        for x in (0,w-1):
+            if bg(px[x,y]) and not seen[y*w+x]: seen[y*w+x]=1; q.append((x,y))
+    while q:
+        x,y=q.popleft()
+        for nx,ny in ((x+1,y),(x-1,y),(x,y+1),(x,y-1)):
+            if 0<=nx<w and 0<=ny<h and not seen[ny*w+nx] and bg(px[nx,ny]):
+                seen[ny*w+nx]=1; q.append((nx,ny))
+    alpha=Image.new("L",(w,h),255); ap=alpha.load()
+    for y in range(h):
+        row=y*w
         for x in range(w):
-            if seen[y * w + x]:
-                ap[x, y] = 0
-    # Shrink 2px + feather: removes the JPEG halo, keeps her outline.
-    alpha = alpha.filter(ImageFilter.MinFilter(5)).filter(ImageFilter.GaussianBlur(1.2))
-    out = src.convert("RGBA")
-    out.putalpha(alpha)
-    box = alpha.getbbox()
-    pad = 24
-    box = (max(0, box[0] - pad), max(0, box[1] - pad),
-           min(w, box[2] + pad), min(h, box[3] + pad))
+            if seen[row+x]: ap[x,y]=0
+    alpha=alpha.filter(ImageFilter.MinFilter(3)).filter(ImageFilter.GaussianBlur(1.0))
+    out=src.convert("RGBA"); out.putalpha(alpha)
+    box=alpha.getbbox(); pad=16
+    box=(max(0,box[0]-pad),max(0,box[1]-pad),min(w,box[2]+pad),min(h,box[3]+pad))
     return out.crop(box)
 
+def wordmark_transparent():
+    # Approved cursive verified visually: F-l-a-i-r-i-u-m-O-S, flame dot on first i.
+    # Extract orange ink from dark ground; unmultiply so edges stay clean.
+    src=Image.open(WORD).convert("RGB"); w,h=src.size
+    out=Image.new("RGBA",(w,h),(0,0,0,0)); sp=src.load(); op=out.load()
+    for y in range(h):
+        for x in range(w):
+            r,g,b=sp[x,y]
+            # orange ink: r >> b, g between
+            strength=(r-b-25)/190.0
+            if strength<=0: continue
+            a=max(0.0,min(1.0,strength))
+            # unmultiply against near-black ground
+            rr=min(255,int(r/max(a,0.15))); gg=min(255,int(g/max(a,0.15))); bb=min(255,int(b/max(a,0.15)))
+            op[x,y]=(rr,gg,bb,int(a*255))
+    box=out.getchannel("A").getbbox(); pad=20
+    box=(max(0,box[0]-pad),max(0,box[1]-pad),min(w,box[2]+pad),min(h,box[3]+pad))
+    return out.crop(box)
 
 def square(logo):
-    side = max(logo.size)
-    sq = Image.new("RGBA", (side, side), (0, 0, 0, 0))
-    sq.alpha_composite(logo, ((side - logo.width) // 2, (side - logo.height) // 2))
-    return sq
+    s=max(logo.size); sq=Image.new("RGBA",(s,s),(0,0,0,0))
+    sq.alpha_composite(logo,((s-logo.width)//2,(s-logo.height)//2)); return sq
+
+gem=gem_transparent(); sq=square(gem); word=wordmark_transparent()
+print("gem",gem.size,"word",word.size)
+
+for repo in REPOS:
+    d=os.path.join(repo,"assets/logo"); os.makedirs(d,exist_ok=True)
+    gem.save(os.path.join(d,"ember-logo.png"))
+    gem.save(os.path.join(d,"emberken-logo.png"))
+    for s in (1024,512,256,128,64,32):
+        sq.resize((s,s),Image.LANCZOS).save(os.path.join(d,f"ember-logo-{s}.png"))
+        sq.resize((s,s),Image.LANCZOS).save(os.path.join(d,f"emberken-logo-{s}.png"))
+    word.save(os.path.join(d,"flairiumos-wordmark.png"))
+    # dark-ground version for previews/READMEs on light themes if needed
+    dark=Image.new("RGB",(word.width+80,word.height+80),(18,13,11))
+    dark.paste(word,(40,40),word); dark.save(os.path.join(d,"flairiumos-wordmark-dark.png"))
+    for wd in (1024,640,320):
+        word.resize((wd,int(word.height*wd/word.width)),Image.LANCZOS).save(os.path.join(d,f"flairiumos-wordmark-{wd}.png"))
+
+# EmberKen kernel PPM 160x160 <=224 colours on black
+bg=Image.new("RGB",(160,160),(0,0,0)); im=sq.resize((160,160),Image.LANCZOS)
+bg.paste(im,(0,0),im); q=bg.quantize(colors=224,method=Image.MEDIANCUT).convert("RGB")
+print("ppm colours",len(set(q.getdata())))
+ppm=os.path.join(REPO,"drivers/video/logo/logo_linux_clut224.ppm")
+if os.path.isdir(os.path.dirname(ppm)):
+  with open(ppm,"w") as f:
+     f.write("P3\n# EmberKen boot logo: gem-E flame (Alyshia design), generated by assets/logo/generate.py\n160 160\n255\n")
+     px=list(q.getdata())
+     for i in range(0,len(px),6):
+         f.write(" ".join(f"{r:3d} {g:3d} {b:3d}" for r,g,b in px[i:i+6])+"\n")
+
+# FlairiumOS GRUB + Plymouth
+F=REPO
+if os.path.isdir(f"{F}/rootfs-disk/grub-theme"):
+ word.resize((720,int(word.height*720/word.width)),Image.LANCZOS).save(f"{F}/rootfs-disk/grub-theme/logo.png")
+ for name in ("flarium.png","emberken.png"):
+     sq.resize((32,32),Image.LANCZOS).save(f"{F}/rootfs-disk/grub-theme/icons/{name}")
+ sq.resize((512,512),Image.LANCZOS).save(f"{F}/rootfs-kde/plymouth-themes/flarium/logo.png")
+ word.resize((1024,int(word.height*1024/word.width)),Image.LANCZOS).save(f"{F}/rootfs-kde/plymouth-themes/flarium/wordmark.png")
 
 
-def main():
-    src = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "ember-logo-original.jpg")
-    logo = transparent_trimmed(src)
-    sq = square(logo)
-    logo.save(os.path.join(HERE, "ember-logo.png"))
-    for s in (1024, 512, 256, 128, 64, 32):
-        sq.resize((s, s), Image.LANCZOS).save(os.path.join(HERE, f"ember-logo-{s}.png"))
-    # EmberKen kernel boot logo: 160x160, <=224 colours, on black (the
-    # framebuffer console background), ASCII P3 like the upstream logo.
-    bg = Image.new("RGB", (160, 160), (0, 0, 0))
-    im = sq.resize((160, 160), Image.LANCZOS)
-    bg.paste(im, (0, 0), im)
-    q = bg.quantize(colors=224, method=Image.MEDIANCUT).convert("RGB")
-    ppm = os.path.join(REPO, "drivers/video/logo/logo_linux_clut224.ppm")
-    with open(ppm, "w") as f:
-        f.write("P3\n# EmberKen boot logo: Alyshia flame-E, "
-                "generated by assets/logo/generate.py\n160 160\n255\n")
-        px = list(q.getdata())
-        for i in range(0, len(px), 6):
-            f.write(" ".join(f"{r:3d} {g:3d} {b:3d}" for r, g, b in px[i:i + 6]) + "\n")
-    print("ember logo: regenerated from", src)
-
-
-if __name__ == "__main__":
-    main()
+print("logos regenerated")

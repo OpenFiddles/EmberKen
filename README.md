@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo/ember-logo-256.png" width="160" alt="EmberKen logo — flame and E, drawn by Alyshia"></p>
+<p align="center"><img src="assets/logo/ember-logo-256.png" width="160" alt="EmberKen logo — flame with a glowing ember-gem E, Alyshia design"></p>
 
 # EmberKen 🔥🐧
 
