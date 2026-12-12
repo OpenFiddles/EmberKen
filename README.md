@@ -76,3 +76,12 @@ build artifacts are GPL-2.0 kernel binaries. Our own fragments, docs,
 and workflow in this repo are MIT. Either way, per the **OpenFiddles
 promise**: open and free — a service may be paid-only, but the code
 always stays public.
+
+## Branding
+
+Solid Ember identity: `6.12.121-flarium-ember`, default hostname
+`flarium`, EmberKen panic banner. No liquid glass. The boot logo is
+on hold — Alyshia is designing it herself; the config hook in
+[`config.d/00-branding.config`](config.d/00-branding.config) is ready
+for her art (224-color PPM at
+`drivers/video/logo/logo_linux_clut224.ppm`).
