@@ -82,7 +82,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
             build-essential bc bison flex libssl-dev libelf-dev \
-            dwarves ccache xz-utils kmod rsync
+            dwarves ccache xz-utils zstd kmod rsync
           gcc --version | head -1
 
       # Restore/save split + run-unique key: actions/cache only
@@ -117,6 +117,21 @@ jobs:
           # (renamed/removed upstream, unmet dependency).
           grep -E '^CONFIG_LOCALVERSION=' .config
           grep -q 'CONFIG_LOCALVERSION="${{ steps.pin.outputs.localversion }}"' .config
+          # Android ART kernel bits (config.d/40-android.config): fail
+          # loud if any silently dropped, incl. the ones inherited
+          # from Alpine's base config (binder/memfd/PSI).
+          for opt in ANDROID_BINDER_IPC ANDROID_BINDERFS MEMFD_CREATE \
+                     PSI SECURITY_SELINUX SECURITY_SELINUX_DEVELOP \
+                     SECURITY_SELINUX_BOOTPARAM DMABUF_HEAPS \
+                     DMABUF_HEAPS_SYSTEM MODULE_COMPRESS_ZSTD; do
+            grep -q "^CONFIG_$opt=y" .config || {
+              echo "MISSING: CONFIG_$opt=y" >&2; exit 1; }
+          done
+          grep -q '^CONFIG_ANDROID_BINDER_DEVICES="binder,hwbinder,vndbinder"' .config
+          grep -E '^CONFIG_LSM=' .config
+          grep '^CONFIG_LSM=' .config | grep -q 'selinux'
+          echo "ART kernel bits present; module count:"
+          grep -c '=m$' .config || true
 
       - name: Build bzImage + modules
         env:
@@ -152,7 +167,12 @@ jobs:
           mkdir -p out
           cp arch/x86/boot/bzImage "out/vmlinuz-$V$LV"
           cp .config "out/config-$V$LV"
-          make modules_install INSTALL_MOD_PATH="$PWD/out/modules-root"
+          # Strip debug info from shipped modules: DWARF is most of
+          # the tarball (first release: 1.64 GB). --strip-debug keeps
+          # .BTF, so eBPF CO-RE / sched-ext still work; full DWARF
+          # stays in the build cache, not in every download.
+          make modules_install INSTALL_MOD_PATH="$PWD/out/modules-root" \
+            INSTALL_MOD_STRIP=1
           tar -C out/modules-root -czf "out/modules-$V$LV.tar.gz" lib/modules
           cd out
           sha256sum "vmlinuz-$V$LV" "modules-$V$LV.tar.gz" "config-$V$LV" > SHA256SUMS

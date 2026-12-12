@@ -51,10 +51,19 @@ identity, boot shape, and owning our update cadence. Ranked menu:
    driver is a machine that won't boot. Trim by *profile* (VM image
    vs bare-metal image), never one-size. Build time drops a lot,
    which matters for CI minutes.
-7. **Waydroid/Android apps.** Binder is already `=y`; check
-   `CONFIG_ANDROID_BINDERFS`, ashmem is gone upstream (memfd replaced
-   it) — Waydroid mostly needs binder + PSI + namespaces, which we
-   have. Custom kernel mainly *guarantees* these stay on.
+7. **Android ART apps.** Direction (Alyshia, 2026-12-12): Waydroid is
+   study material, not the final answer; ART runs in userspace as
+   `android-runtime.airp` and EmberKen carries the kernel bits
+   (`config.d/40-android.config`). Binder/binderfs, memfd (ashmem is
+   gone upstream; memfd replaced it), PSI, namespaces and seccomp
+   were already in Alpine's base and are now asserted in CI so a
+   base refresh can't drop them. The two real gaps are closed by the
+   fragment: `CONFIG_SECURITY_SELINUX=y` (host boots **permissive**
+   via `SECURITY_SELINUX_DEVELOP`, `selinux=0` escape hatch via
+   `SECURITY_SELINUX_BOOTPARAM`, appended to Alpine's LSM list) and
+   `CONFIG_DMABUF_HEAPS=y` + system heap for gralloc/SurfaceFlinger
+   buffers (CMA heap waits for the mobile profile). Host enforcing
+   mode is a later decision, once a host policy exists.
 8. **Filesystems for install targets.** Btrfs (snapshots → the
    rollback story in `docs/update-system.md`), F2FS (flash/eMMC,
    phones), erofs (read-only system image, currently off), exFAT/NTFS3
