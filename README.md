@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo/ember-logo-256.png" width="160" alt="EmberKen logo — flame and E, drawn by Alyshia"></p>
+
 # EmberKen 🔥🐧
 
 **EmberKen is the kernel for [FlairiumOS](https://gitlab.com/openfiddles/FlairiumOS)**
