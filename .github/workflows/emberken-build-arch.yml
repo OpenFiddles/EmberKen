@@ -1,0 +1,238 @@
+# EmberKen: reusable per-architecture kernel build.
+#
+# Called by the per-arch caller workflows (emberken-x86_64.yml,
+# emberken-arm64.yml, emberken-arm.yml, emberken-riscv64.yml), which all
+# trigger on the same push/tag/dispatch and therefore build
+# SIMULTANEOUSLY as independent runs -- one arch failing never cancels
+# the others (the fail-fast: false equivalent for separate workflows).
+# emberken-release.yml then collects every arch artifact for the commit
+# and publishes ONE release.
+#
+# Source of truth is GitLab (openfiddles/EmberKen); GitHub
+# (OpenFiddles/EmberKen) is the push mirror where Actions runs.
+#
+# Config: x86_64 uses Alpine's linux-lts config
+# (base-alpine-lts.config) exactly as before; other archs start from
+# the upstream defconfig for that arch. All archs then merge the same
+# Flarium fragments (config.d/*.config) -- arch-specific fragment
+# options (e.g. CONFIG_KVM_INTEL) are dropped by olddefconfig where
+# they don't exist.
+#
+# Assets are arch-suffixed (vmlinuz-<ver>-flarium-ember-<arch> etc.).
+# x86_64 additionally ships the legacy unsuffixed names
+# (vmlinuz-<ver>-flarium-ember, modules-..., config-..., SHA256SUMS)
+# because FlairiumOS scripts/fetch-emberken.sh pins exactly those
+# names and verifies with `sha256sum -c SHA256SUMS`; the legacy
+# SHA256SUMS therefore lists ONLY the legacy x86_64 files, and the
+# combined all-arch sums live in SHA256SUMS-all (release job).
+
+name: EmberKen build (reusable, one arch)
+
+on:
+  workflow_call:
+    inputs:
+      arch:
+        description: 'Release arch label (x86_64, arm64, arm, riscv64)'
+        required: true
+        type: string
+      kernel_arch:
+        description: 'Kernel ARCH= value (x86, arm64, arm, riscv)'
+        required: true
+        type: string
+      cross_prefix:
+        description: 'CROSS_COMPILE prefix (empty for native x86_64)'
+        required: false
+        type: string
+        default: ''
+      apt_packages:
+        description: 'Extra apt packages (cross toolchain)'
+        required: false
+        type: string
+        default: ''
+      defconfig:
+        description: 'Upstream defconfig target; empty = Alpine base config (x86_64)'
+        required: false
+        type: string
+        default: ''
+      image_target:
+        description: 'Kernel image make target (bzImage, Image, zImage)'
+        required: true
+        type: string
+      image_path:
+        description: 'Path of the built image in the tree'
+        required: true
+        type: string
+      dtbs:
+        description: 'Also build + package device trees'
+        required: false
+        type: boolean
+        default: false
+      experimental:
+        description: 'Label this arch experimental in names/notes'
+        required: false
+        type: boolean
+        default: false
+    outputs:
+      version:
+        description: 'Kernel version from VERSION'
+        value: ${{ jobs.kernel.outputs.version }}
+      localversion:
+        description: 'LOCALVERSION from VERSION'
+        value: ${{ jobs.kernel.outputs.localversion }}
+
+permissions:
+  contents: read
+
+jobs:
+  kernel:
+    name: Kernel ${{ inputs.arch }}${{ inputs.experimental && ' (experimental)' || '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      version: ${{ steps.pin.outputs.version }}
+      localversion: ${{ steps.pin.outputs.localversion }}
+    env:
+      ARCH: ${{ inputs.kernel_arch }}
+      CROSS_COMPILE: ${{ inputs.cross_prefix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read pin
+        id: pin
+        run: |
+          set -eu
+          . ./VERSION
+          echo "version=$KERNEL_VERSION" >> "$GITHUB_OUTPUT"
+          echo "series=$KERNEL_SERIES" >> "$GITHUB_OUTPUT"
+          echo "localversion=$LOCALVERSION" >> "$GITHUB_OUTPUT"
+          echo "upstream=$UPSTREAM_TAG" >> "$GITHUB_OUTPUT"
+          echo "Building linux-$KERNEL_VERSION$LOCALVERSION for ${{ inputs.arch }} (ARCH=$ARCH CROSS_COMPILE=${CROSS_COMPILE:-native})"
+
+      - name: Install build deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            build-essential bc bison flex libssl-dev libelf-dev \
+            dwarves ccache xz-utils kmod rsync ${{ inputs.apt_packages }}
+          "${CROSS_COMPILE}gcc" --version | head -1
+          ccache --version | head -1
+
+      # ccache, per arch. Restore/save split + run-unique key:
+      # actions/cache only saves on an exact-key MISS, so a stable key
+      # would freeze the cache at its first (cold/partial) state.
+      # Unique key per run + restore-keys prefix = always restore the
+      # newest cache, always save the warmed one. Key carries arch +
+      # kernel version + config hash (base config, fragments, VERSION)
+      # so a config change starts from the closest cache, not a stale
+      # exact match. Explicit save with if: always() also persists
+      # ccache after a failed build, so fixes rebuild warm.
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ccache
+          key: emberken-ccache-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-${{ hashFiles('base-alpine-lts.config', 'config.d/*.config', 'VERSION') }}-${{ github.run_id }}
+          restore-keys: |
+            emberken-ccache-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-${{ hashFiles('base-alpine-lts.config', 'config.d/*.config', 'VERSION') }}-
+            emberken-ccache-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-
+            emberken-ccache-${{ inputs.arch }}-
+
+      - name: Configure (base/defconfig + Flarium fragments)
+        run: |
+          set -eu
+          if [ -n "${{ inputs.defconfig }}" ]; then
+            make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" "${{ inputs.defconfig }}"
+          else
+            cp base-alpine-lts.config .config
+          fi
+          # Alpine's signing key path doesn't exist here; generate our
+          # own ephemeral module-signing key (secure-boot signing is
+          # separate, see docs/custom-kernel.md).
+          ./scripts/config --set-str CONFIG_MODULE_SIG_KEY "certs/signing_key.pem"
+          for frag in config.d/*.config; do
+            echo "merging $frag"
+            ./scripts/kconfig/merge_config.sh -m .config "$frag"
+          done
+          make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" olddefconfig
+          # Fail loud if the identity fragment silently didn't stick.
+          grep -E '^CONFIG_LOCALVERSION=' .config
+          grep -q 'CONFIG_LOCALVERSION="${{ steps.pin.outputs.localversion }}"' .config
+
+      - name: Build ${{ inputs.image_target }} + modules${{ inputs.dtbs && ' + dtbs' || '' }}
+        env:
+          CCACHE_DIR: /home/runner/.cache/ccache
+          # Kernel builds embed timestamps/paths; without sloppiness
+          # ccache misses on __DATE__/__TIME__ and absolute paths.
+          # Note: this also means artifact hashes are not bit-for-bit
+          # reproducible across runs -- verify against the published
+          # SHA256SUMS of the release you downloaded, not a rebuild.
+          CCACHE_SLOPPINESS: time_macros,include_file_mtime,include_file_ctime,file_macro
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_COMPILERCHECK: content
+        run: |
+          set -eu
+          mkdir -p "$CCACHE_DIR"
+          ccache --max-size=2G
+          ccache --zero-stats
+          TARGETS="${{ inputs.image_target }} modules"
+          if [ "${{ inputs.dtbs }}" = "true" ]; then TARGETS="$TARGETS dtbs"; fi
+          # Explicit compiler launcher: PATH shims (/usr/lib/ccache)
+          # are not guaranteed on the runner image, and a silent miss
+          # means a cold build that still looks cached.
+          make -j"$(nproc)" ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" \
+            CC="ccache ${CROSS_COMPILE}gcc" HOSTCC="ccache gcc" $TARGETS
+          ccache --show-stats
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ccache
+          key: emberken-ccache-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-${{ hashFiles('base-alpine-lts.config', 'config.d/*.config', 'VERSION') }}-${{ github.run_id }}
+
+      - name: Package artifact (${{ inputs.arch }})
+        run: |
+          set -eu
+          V="${{ steps.pin.outputs.version }}"
+          LV="${{ steps.pin.outputs.localversion }}"
+          A="${{ inputs.arch }}"
+          REL="$V$LV"
+          mkdir -p out
+          cp "${{ inputs.image_path }}" "out/vmlinuz-$REL-$A"
+          cp .config "out/config-$REL-$A"
+          make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" \
+            modules_install INSTALL_MOD_PATH="$PWD/out/modules-root"
+          tar -C out/modules-root -czf "out/modules-$REL-$A.tar.gz" lib/modules
+          rm -rf out/modules-root
+          FILES="vmlinuz-$REL-$A modules-$REL-$A.tar.gz config-$REL-$A"
+          if [ "${{ inputs.dtbs }}" = "true" ]; then
+            # Device trees: boards boot from these; ship every .dtb the
+            # defconfig built, paths preserved under arch/<arch>/boot/dts.
+            mkdir -p out/dtbs-root
+            find "arch/$ARCH/boot/dts" -name '*.dtb' -print0 |
+              tar --null -czf "out/dtbs-$REL-$A.tar.gz" -T -
+            rm -rf out/dtbs-root
+            FILES="$FILES dtbs-$REL-$A.tar.gz"
+          fi
+          cd out
+          # Per-arch sums (arch-suffixed names, unique across archs).
+          sha256sum $FILES > "SHA256SUMS-$A"
+          if [ "$A" = "x86_64" ]; then
+            # Legacy unsuffixed aliases: FlairiumOS fetch-emberken.sh
+            # pins exactly these names. Legacy SHA256SUMS lists ONLY
+            # these, so `sha256sum -c SHA256SUMS` passes with just the
+            # x86_64 assets downloaded.
+            cp "vmlinuz-$REL-$A" "vmlinuz-$REL"
+            cp "modules-$REL-$A.tar.gz" "modules-$REL.tar.gz"
+            cp "config-$REL-$A" "config-$REL"
+            sha256sum "vmlinuz-$REL" "modules-$REL.tar.gz" "config-$REL" > SHA256SUMS
+          fi
+          cat "SHA256SUMS-$A"
+          ls -lh
+
+      - name: Upload kernel artifact (${{ inputs.arch }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: emberken-kernel-${{ steps.pin.outputs.version }}${{ steps.pin.outputs.localversion }}-${{ inputs.arch }}
+          path: out/
+          retention-days: 30
+          if-no-files-found: error

@@ -1,0 +1,261 @@
+# EmberKen: collect all arch builds for a commit, publish ONE release.
+#
+# The four per-arch workflows (emberken-x86_64.yml, emberken-arm64.yml,
+# emberken-arm.yml, emberken-riscv64.yml) build simultaneously as
+# independent runs. This workflow fires as each of them completes; the
+# early firings see archs still running and exit as "waiting", and the
+# last one collects every artifact for that exact commit and publishes
+# a single GitHub Release with per-arch status.
+#
+# Release rules (unchanged from the old single-arch workflow):
+#   main push/dispatch -> pre-release ember-<version>-<shortsha>
+#   v* tag             -> full release named by the tag
+# x86_64 must succeed or nothing publishes (FlairiumOS pins its legacy
+# asset names); arm/riscv64 are experimental and arm64 is new, so a
+# failed non-x86 arch is reported in the notes, never blocks the rest.
+#
+# Checksums: SHA256SUMS keeps its legacy meaning (x86_64 legacy
+# unsuffixed files only, so FlairiumOS fetch-emberken.sh
+# `sha256sum -c SHA256SUMS` passes with just those downloaded).
+# SHA256SUMS-all is the combined all-arch file; SHA256SUMS-<arch>
+# covers each arch's suffixed assets.
+#
+# Manual use: Actions -> "Publish EmberKen release" -> Run workflow,
+# optionally with the commit SHA whose arch builds to collect
+# (defaults to the branch head it is run from).
+
+name: Publish EmberKen release
+
+on:
+  workflow_run:
+    workflows:
+      - Build EmberKen x86_64
+      - Build EmberKen arm64
+      - Build EmberKen arm
+      - Build EmberKen riscv64
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'Commit SHA whose arch builds to collect (empty = current head)'
+        required: false
+        type: string
+        default: ''
+
+# Queue, never cancel: several workflow_run firings for one commit
+# line up here; each re-checks whether all archs are done.
+concurrency:
+  group: emberken-release-${{ github.event.workflow_run.head_sha || inputs.sha || github.sha }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write  # publish the release
+  actions: read    # list/download the arch build runs + artifacts
+
+jobs:
+  release:
+    name: Collect archs + publish release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout release commit (for VERSION)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || inputs.sha || github.sha }}
+
+      - name: Collect arch artifacts for this commit
+        id: collect
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha || inputs.sha || github.sha }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch || github.ref_name }}
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, pathlib, subprocess, sys
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          sha = os.environ["HEAD_SHA"]
+          branch = os.environ["HEAD_BRANCH"]
+          out = pathlib.Path(os.environ["GITHUB_OUTPUT"])
+
+          def emit(k, v):
+              with out.open("a") as f:
+                  f.write(f"{k}={v}\n")
+
+          def gh(*args):
+              r = subprocess.run(["gh", *args], capture_output=True, text=True)
+              if r.returncode != 0:
+                  print(r.stdout, r.stderr, file=sys.stderr)
+                  raise SystemExit(f"gh {' '.join(args)} failed")
+              return r.stdout
+
+          # arch -> (workflow file, experimental?)
+          archs = {
+              "x86_64": ("emberken-x86_64.yml", False),
+              "arm64": ("emberken-arm64.yml", False),
+              "arm": ("emberken-arm.yml", True),
+              "riscv64": ("emberken-riscv64.yml", True),
+          }
+
+          version = localversion = ""
+          for line in pathlib.Path("VERSION").read_text().splitlines():
+              if line.startswith("KERNEL_VERSION="):
+                  version = line.split("=", 1)[1].strip()
+              if line.startswith("LOCALVERSION="):
+                  localversion = line.split("=", 1)[1].strip()
+          emit("version", version)
+          emit("localversion", localversion)
+          emit("sha", sha)
+          emit("branch", branch)
+
+          runs = {}
+          for arch, (wf, _exp) in archs.items():
+              data = json.loads(gh(
+                  "api",
+                  f"repos/{repo}/actions/workflows/{wf}/runs"
+                  f"?head_sha={sha}&per_page=20"))
+              cand = [r for r in data.get("workflow_runs", [])
+                      if r["head_sha"] == sha]
+              cand.sort(key=lambda r: r["created_at"], reverse=True)
+              runs[arch] = cand[0] if cand else None
+
+          pending = [a for a, r in runs.items()
+                     if r is None or r["status"] != "completed"]
+          for arch, r in runs.items():
+              state = "no run yet" if r is None else \
+                  f"{r['status']}/{r.get('conclusion')}"
+              print(f"{arch}: {state} {r['html_url'] if r else ''}")
+          if pending:
+              print(f"Waiting on: {', '.join(pending)} -- the release "
+                    "publishes when the last arch completes.")
+              emit("waiting", "true")
+              raise SystemExit(0)
+          emit("waiting", "false")
+
+          status = {a: r.get("conclusion") or "unknown"
+                    for a, r in runs.items()}
+          for arch, s in status.items():
+              emit(f"status_{arch}", s)
+              emit(f"url_{arch}", runs[arch]["html_url"])
+
+          if status["x86_64"] != "success":
+              print("::error::x86_64 build did not succeed; "
+                    "not publishing a release without it.")
+              raise SystemExit(1)
+
+          # Download each successful arch's artifact.
+          for arch, run in runs.items():
+              if status[arch] != "success":
+                  print(f"{arch}: {status[arch]} -- no assets, "
+                        "reported in release notes")
+                  continue
+              data = json.loads(gh(
+                  "api", f"repos/{repo}/actions/runs/{run['id']}/artifacts"))
+              names = [a["name"] for a in data.get("artifacts", [])
+                       if a["name"].endswith(f"-{arch}")]
+              if not names:
+                  print(f"::error::{arch} run succeeded but has no "
+                        f"*-{arch} artifact")
+                  raise SystemExit(1)
+              dest = pathlib.Path("out") / arch
+              dest.mkdir(parents=True, exist_ok=True)
+              gh("run", "download", str(run["id"]),
+                 "--name", names[0], "--dir", str(dest))
+              print(f"{arch}: downloaded {names[0]}")
+
+          # Per-arch status table for the release notes.
+          lines = ["| Arch | Status | Build |", "|---|---|---|"]
+          for arch, (_wf, exp) in archs.items():
+              label = arch + (" (experimental)" if exp else "")
+              lines.append(f"| {label} | {status[arch]} | "
+                           f"[run]({runs[arch]['html_url']}) |")
+          pathlib.Path("status-table.md").write_text("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          PYEOF
+
+      - name: Publish single multi-arch release
+        if: steps.collect.outputs.waiting != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.collect.outputs.version }}
+          LV: ${{ steps.collect.outputs.localversion }}
+          SHA: ${{ steps.collect.outputs.sha }}
+          BRANCH: ${{ steps.collect.outputs.branch }}
+        run: |
+          set -eu
+          # Decide tag: v* tag = full release, main = pre-release.
+          # Anything else (feature branch builds) publishes nothing.
+          if [ "$BRANCH" = "main" ]; then
+            SHORT="$(echo "$SHA" | cut -c1-7)"
+            TAG="ember-$V-$SHORT"
+            NAME="EmberKen $V$LV ($SHORT, pre-release)"
+            PRE="--prerelease"
+          elif echo "$BRANCH" | grep -q '^v' && \
+               gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$BRANCH" >/dev/null 2>&1; then
+            TAG="$BRANCH"
+            NAME="EmberKen $V$LV ($TAG)"
+            PRE=""
+          else
+            echo "Branch '$BRANCH' is not main or a v* tag; not publishing."
+            exit 0
+          fi
+          echo "Publishing $TAG ($NAME) for $SHA"
+
+          mkdir -p release
+          cp out/*/* release/
+          # Combined all-arch checksums (arch-suffixed names are unique
+          # across archs). Legacy SHA256SUMS from the x86_64 artifact
+          # is already in release/ and stays x86_64-legacy-only.
+          : > release/SHA256SUMS-all
+          for arch in x86_64 arm64 arm riscv64; do
+            if [ -f "release/SHA256SUMS-$arch" ]; then
+              cat "release/SHA256SUMS-$arch" >> release/SHA256SUMS-all
+            fi
+          done
+          (cd release && sha256sum -c SHA256SUMS && sha256sum -c SHA256SUMS-all)
+          ls -lh release
+
+          {
+            echo "EmberKen kernel **$V$LV** (Linux $V + Flarium fragments),"
+            echo "built for every arch simultaneously."
+            echo
+            echo "## Arch status"
+            echo
+            cat status-table.md
+            echo
+            echo "## Assets"
+            echo
+            echo "Per arch: \`vmlinuz-$V$LV-<arch>\`, \`modules-$V$LV-<arch>.tar.gz\`,"
+            echo "\`config-$V$LV-<arch>\` (plus \`dtbs-$V$LV-<arch>.tar.gz\` where the"
+            echo "arch uses device trees). x86_64 also ships the legacy unsuffixed"
+            echo "names (\`vmlinuz-$V$LV\` etc.) that FlairiumOS pins."
+            echo
+            echo "Verify: \`sha256sum -c SHA256SUMS-all\` (all archs),"
+            echo "\`sha256sum -c SHA256SUMS-<arch>\` (one arch), or legacy"
+            echo "\`sha256sum -c SHA256SUMS\` (x86_64 legacy files only)."
+            echo
+            echo "arm and riscv64 are **experimental** until they boot on real"
+            echo "hardware; a failed experimental arch is listed above and does"
+            echo "not block the release. CI builds are not bare-metal boot proof."
+            echo
+            echo "Builds use ccache with timestamp/path sloppiness, so artifact"
+            echo "hashes are not bit-for-bit reproducible from a rebuild -- verify"
+            echo "against this release's published sums."
+            echo
+            echo "Fallback rule: FlairiumOS images keep a known-good kernel as the"
+            echo "second GRUB entry until EmberKen boots on real hardware."
+            echo "Source of truth is GitLab \`openfiddles/EmberKen\`; this GitHub"
+            echo "repo is the push mirror where Actions builds and releases."
+          } > release-notes.md
+          cat release-notes.md
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG exists; refreshing assets + notes."
+            gh release upload "$TAG" release/* --clobber
+            gh release edit "$TAG" --title "$NAME" --notes-file release-notes.md
+          else
+            gh release create "$TAG" release/* \
+              --target "$SHA" --title "$NAME" \
+              --notes-file release-notes.md $PRE
+          fi
+          gh release view "$TAG" --json url --jq .url

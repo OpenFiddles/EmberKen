@@ -86,8 +86,10 @@ every common cut must be safe for hardware we haven't met yet.
 
 ## Workflow matrix (planned, not yet)
 
-`.github/workflows/build-kernel.yml` builds one `x86_64` kernel
-today. The matrix grows a `profile` axis —
+`the per-arch workflows (`emberken-{x86_64,arm64,arm,riscv64}.yml`
+calling reusable `emberken-build-arch.yml`) build every arch
+simultaneously today, and `emberken-release.yml` publishes one
+release per commit. The next axis is `profile` —
 `arch × profile`, merging `config.d/profiles/<profile>.config`
 after the common fragments, artifact named
 `emberken-kernel-<version>-<profile>-<arch>`. Desktop lands first;

@@ -3,7 +3,7 @@
 Status: **workflow ready, kernel not yet default.** The image ships
 Alpine's prebuilt `linux-lts` (6.12.121) and will keep doing so as the
 fallback GRUB entry forever. The custom kernel is built by GitHub
-Actions (`.github/workflows/build-kernel.yml`) because the sandbox
+Actions (`.github/workflows/emberken-*.yml`, all archs in parallel) because the sandbox
 can't compile one in reasonable time and GitHub runners can, free.
 
 ## The honest starting point
@@ -76,9 +76,10 @@ identity, boot shape, and owning our update cadence. Ranked menu:
 12. **Debug/tracing builds.** A second CI artifact with
     `DEBUG_INFO`, ftrace, lockdep for diagnosing hangs — never the
     shipped default. BTF is already on (eBPF tooling works).
-13. **aarch64.** Same fragments, `ARCH=arm64` cross-build in the
-    workflow matrix. Unlocks Pi / phone / AVF-guest images. Waits
-    for the aarch64 image work.
+13. **aarch64.** Done in CI: same fragments, `ARCH=arm64`
+    cross-build alongside x86_64/arm/riscv64, all simultaneous.
+    Unlocks Pi / phone / AVF-guest images; real-hardware boot test
+    still owed before it earns default anywhere.
 14. **Scheduler experiments** (EEVDF is upstream default now; BORE/
     sched-ext patches exist). sched-ext (`CONFIG_SCHED_CLASS_EXT`,
     6.12+) lets us load a BPF scheduler for gaming latency *without*
@@ -110,11 +111,16 @@ identity, boot shape, and owning our update cadence. Ranked menu:
   from the upstream tag in `VERSION` (squashed import, tree
   identical). Track 6.12.y stable: import each new release tree,
   merge it, bump `VERSION`, never float on "latest".
-- **CI:** `.github/workflows/build-kernel.yml` — triggers on
-  main pushes + manual dispatch, builds in-repo source, ccache, artifact =
-  `vmlinuz-<ver>-flarium-ember` + modules tarball + final `.config` +
-  `SHA256SUMS`, 30-day retention. Full build on a GitHub runner is
-  roughly 20–45 min cold, much less with ccache.
+- **CI:** `.github/workflows/emberken-{x86_64,arm64,arm,riscv64}.yml`
+  call the reusable `emberken-build-arch.yml` on the same triggers, so
+  all archs build simultaneously (per-arch ccache, one failing never
+  cancels the others); `emberken-release.yml` collects the artifacts
+  and publishes one release with per-arch status. Assets are
+  arch-suffixed, x86_64 keeps the legacy unsuffixed names +
+  `SHA256SUMS`, combined sums in `SHA256SUMS-all`, 30-day artifact
+  retention. arm/riscv64 are experimental until real-hardware boot.
+  Full build on a GitHub runner is roughly 20–45 min cold per arch,
+  much less with ccache.
 - **Packaging later:** kernel as an `.airp` (`kernel-flarium`
   package) so `flarium-update` can deliver it and AirCake ownership
   tracks `/boot/vmlinuz-flarium` + modules. Needs AirCake system-path

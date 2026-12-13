@@ -1,0 +1,51 @@
+# EmberKen x86_64 kernel build.
+#
+# Native build, Alpine linux-lts base config. Ships the legacy unsuffixed asset names FlairiumOS pins.
+#
+# One of four per-arch callers (x86_64 / arm64 / arm / riscv64) with
+# identical triggers, so a push, tag, or manual dispatch of each starts
+# all arch builds SIMULTANEOUSLY as independent runs -- one arch
+# failing never cancels the others. The shared build steps live in
+# emberken-build-arch.yml (ccache per arch); emberken-release.yml
+# collects every arch artifact for the commit and publishes ONE
+# release with per-arch status.
+#
+# Source of truth is GitLab (openfiddles/EmberKen); GitHub
+# (OpenFiddles/EmberKen) is the push mirror where Actions runs.
+
+name: Build EmberKen x86_64
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    # Docs/assets-only pushes must not burn kernel builds.
+    paths-ignore:
+      - 'docs/**'
+      - 'assets/**'
+      - '**/*.md'
+  workflow_dispatch:
+
+# NEVER cancel a running kernel build: a cancelled run saves no
+# ccache, so the next run restarts cold. Queue instead, per arch.
+concurrency:
+  group: emberken-x86_64-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: EmberKen x86_64
+    uses: ./.github/workflows/emberken-build-arch.yml
+    with:
+      arch: x86_64
+      kernel_arch: x86
+      cross_prefix: ''
+      apt_packages: ''
+      defconfig: ''
+      image_target: bzImage
+      image_path: arch/x86/boot/bzImage
+      dtbs: false
+      experimental: false

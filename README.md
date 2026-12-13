@@ -39,17 +39,24 @@ what EmberKen changes versus upstream.
 GitHub Actions builds it — no local kernel compile needed:
 
 - Push a change to `main` (kernel source, `VERSION`, `config.d/**`,
-  or `base-alpine-lts.config`), or run it by hand:
-  GitHub repo → **Actions → "Build EmberKen kernel" → Run workflow**.
-- The workflow builds from the kernel source in this repository —
-  no tarball download — merges the fragments with the kernel's own
-  `merge_config.sh`, builds
-  `bzImage` + modules with ccache, and uploads an artifact:
-  `vmlinuz-6.12.121-flarium-ember`, modules tarball, final `.config`,
-  and `SHA256SUMS` (30-day retention) — and publishes a **GitHub
-  Release** with those files: a pre-release
-  (`ember-<version>-<sha>`) on every successful `main` build, a full
-  release on `v*` tags.
+  or `base-alpine-lts.config`), or run an arch by hand:
+  GitHub repo → **Actions → "Build EmberKen <arch>" → Run workflow**.
+- Four per-arch workflows (`emberken-x86_64.yml`, `emberken-arm64.yml`,
+  `emberken-arm.yml`, `emberken-riscv64.yml`) share identical triggers
+  and call the reusable `emberken-build-arch.yml`, so **all archs
+  build simultaneously** as independent runs (one failing never
+  cancels the others), each with its own ccache. x86_64 uses Alpine's
+  base config; other archs start from upstream defconfig; all merge
+  the same `config.d/` fragments. arm and riscv64 are **experimental**
+  until they boot on real hardware.
+- `emberken-release.yml` collects every arch artifact for the commit
+  and publishes **one GitHub Release**: a pre-release
+  (`ember-<version>-<sha>`) on `main`, a full release on `v*` tags,
+  with per-arch status in the notes. Assets are arch-suffixed
+  (`vmlinuz-6.12.121-flarium-ember-<arch>`, modules, config, dtbs
+  where applicable); x86_64 also ships the legacy unsuffixed names
+  FlairiumOS pins, and legacy `SHA256SUMS` stays x86_64-only while
+  `SHA256SUMS-all` covers every arch.
 
 Source of truth is **GitLab** (`openfiddles/EmberKen`); **GitHub**
 (`OpenFiddles/EmberKen`) is the push mirror where Actions runs.
