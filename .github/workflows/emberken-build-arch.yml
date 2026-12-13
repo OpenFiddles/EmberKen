@@ -95,7 +95,12 @@ jobs:
       ARCH: ${{ inputs.kernel_arch }}
       CROSS_COMPILE: ${{ inputs.cross_prefix }}
     steps:
+      # Shallow, single-commit checkout: kernel tree is huge and history
+      # is never needed to build. persist-credentials off (read-only job).
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
 
       - name: Read pin
         id: pin
@@ -108,14 +113,50 @@ jobs:
           echo "upstream=$UPSTREAM_TAG" >> "$GITHUB_OUTPUT"
           echo "Building linux-$KERNEL_VERSION$LOCALVERSION for ${{ inputs.arch }} (ARCH=$ARCH CROSS_COMPILE=${CROSS_COMPILE:-native})"
 
+      # More caches (cache/speed only, no kernel/config changes):
+      # apt .deb cache covers build deps AND the cross toolchain, so
+      # repeat runs skip re-downloading gcc-<arch> etc. Key carries
+      # arch + kernel version + workflow hash; restore-keys fall back
+      # to the newest compatible cache. Saved with if: always() below
+      # so a failed build still warms the next run.
+      - name: Restore apt/toolchain cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/emberken-apt
+          key: emberken-apt-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-${{ hashFiles('.github/workflows/emberken-build-arch.yml') }}-${{ github.run_id }}
+          restore-keys: |
+            emberken-apt-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-${{ hashFiles('.github/workflows/emberken-build-arch.yml') }}-
+            emberken-apt-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-
+            emberken-apt-${{ inputs.arch }}-
+
       - name: Install build deps
         run: |
+          set -eu
+          mkdir -p ~/.cache/emberken-apt/archives/partial
+          # Keep downloaded .debs in the cached dir; parallel download
+          # queues + pipelining make cold installs faster too.
+          sudo tee /etc/apt/apt.conf.d/99emberken-cache >/dev/null <<EOF
+          Dir::Cache::archives "$HOME/.cache/emberken-apt/archives";
+          APT::Keep-Downloaded-Packages "true";
+          Acquire::Queue-Mode "host";
+          Acquire::http::Pipeline-Depth "10";
+          Acquire::https::Pipeline-Depth "10";
+          EOF
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
             build-essential bc bison flex libssl-dev libelf-dev \
-            dwarves ccache xz-utils kmod rsync ${{ inputs.apt_packages }}
+            dwarves ccache sccache xz-utils kmod rsync pigz ${{ inputs.apt_packages }}
+          sudo chown -R "$(id -u):$(id -g)" ~/.cache/emberken-apt || true
           "${CROSS_COMPILE}gcc" --version | head -1
           ccache --version | head -1
+          sccache --version || echo "sccache unavailable, host tools fall back to ccache"
+
+      - name: Save apt/toolchain cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/emberken-apt
+          key: emberken-apt-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-${{ hashFiles('.github/workflows/emberken-build-arch.yml') }}-${{ github.run_id }}
 
       # ccache, per arch. Restore/save split + run-unique key:
       # actions/cache only saves on an exact-key MISS, so a stable key
@@ -135,6 +176,20 @@ jobs:
             emberken-ccache-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-${{ hashFiles('base-alpine-lts.config', 'config.d/*.config', 'VERSION') }}-
             emberken-ccache-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-
             emberken-ccache-${{ inputs.arch }}-
+
+      # sccache alongside ccache: ccache keeps the warm kernel-object
+      # cache (switching wrappers would throw it away and go cold);
+      # sccache handles host tools (HOSTCC) with its own small cache.
+      # If sccache is missing/broken the build falls back to ccache
+      # for HOSTCC -- measured in the build log, never silent.
+      - name: Restore sccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/sccache
+          key: emberken-sccache-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-${{ hashFiles('base-alpine-lts.config', 'config.d/*.config', 'VERSION', '.github/workflows/emberken-build-arch.yml') }}-${{ github.run_id }}
+          restore-keys: |
+            emberken-sccache-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-
+            emberken-sccache-${{ inputs.arch }}-
 
       - name: Configure (base/defconfig + Flarium fragments)
         run: |
@@ -168,19 +223,32 @@ jobs:
           CCACHE_SLOPPINESS: time_macros,include_file_mtime,include_file_ctime,file_macro
           CCACHE_BASEDIR: ${{ github.workspace }}
           CCACHE_COMPILERCHECK: content
+          SCCACHE_DIR: /home/runner/.cache/sccache
+          SCCACHE_CACHE_SIZE: 512M
         run: |
           set -eu
-          mkdir -p "$CCACHE_DIR"
+          mkdir -p "$CCACHE_DIR" "$SCCACHE_DIR"
           ccache --max-size=2G
           ccache --zero-stats
+          if command -v sccache >/dev/null && sccache --start-server 2>/dev/null; then
+            HOSTCC_WRAPPER="sccache gcc"
+            sccache --zero-stats || true
+          else
+            echo "sccache unavailable; HOSTCC falls back to ccache"
+            HOSTCC_WRAPPER="ccache gcc"
+          fi
+          echo "HOSTCC wrapper: $HOSTCC_WRAPPER"
+          BUILD_START=$(date +%s)
           TARGETS="${{ inputs.image_target }} modules"
           if [ "${{ inputs.dtbs }}" = "true" ]; then TARGETS="$TARGETS dtbs"; fi
           # Explicit compiler launcher: PATH shims (/usr/lib/ccache)
           # are not guaranteed on the runner image, and a silent miss
           # means a cold build that still looks cached.
           make -j"$(nproc)" ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" \
-            CC="ccache ${CROSS_COMPILE}gcc" HOSTCC="ccache gcc" $TARGETS
+            CC="ccache ${CROSS_COMPILE}gcc" HOSTCC="$HOSTCC_WRAPPER" $TARGETS
+          echo "Kernel build seconds: $(( $(date +%s) - BUILD_START ))"
           ccache --show-stats
+          sccache --show-stats || true
 
       - name: Save ccache
         if: always()
@@ -188,6 +256,13 @@ jobs:
         with:
           path: ~/.cache/ccache
           key: emberken-ccache-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-${{ hashFiles('base-alpine-lts.config', 'config.d/*.config', 'VERSION') }}-${{ github.run_id }}
+
+      - name: Save sccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/sccache
+          key: emberken-sccache-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-${{ hashFiles('base-alpine-lts.config', 'config.d/*.config', 'VERSION', '.github/workflows/emberken-build-arch.yml') }}-${{ github.run_id }}
 
       - name: Package artifact (${{ inputs.arch }})
         run: |
@@ -201,7 +276,7 @@ jobs:
           cp .config "out/config-$REL-$A"
           make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" \
             modules_install INSTALL_MOD_PATH="$PWD/out/modules-root"
-          tar -C out/modules-root -czf "out/modules-$REL-$A.tar.gz" lib/modules
+          tar -C out/modules-root -I 'pigz -1' -cf "out/modules-$REL-$A.tar.gz" lib/modules
           rm -rf out/modules-root
           FILES="vmlinuz-$REL-$A modules-$REL-$A.tar.gz config-$REL-$A"
           if [ "${{ inputs.dtbs }}" = "true" ]; then
@@ -209,7 +284,7 @@ jobs:
             # defconfig built, paths preserved under arch/<arch>/boot/dts.
             mkdir -p out/dtbs-root
             find "arch/$ARCH/boot/dts" -name '*.dtb' -print0 |
-              tar --null -czf "out/dtbs-$REL-$A.tar.gz" -T -
+              tar --null -I 'pigz -1' -cf "out/dtbs-$REL-$A.tar.gz" -T -
             rm -rf out/dtbs-root
             FILES="$FILES dtbs-$REL-$A.tar.gz"
           fi
@@ -234,5 +309,11 @@ jobs:
         with:
           name: emberken-kernel-${{ steps.pin.outputs.version }}${{ steps.pin.outputs.localversion }}-${{ inputs.arch }}
           path: out/
-          retention-days: 30
+          # Don't lose anything: max retention; release assets are the
+          # permanent copy, artifacts survive 90 days even if the
+          # release job fails. compression-level 0: payloads are
+          # already compressed (bzImage/Image, .tar.gz), recompressing
+          # only burns upload time.
+          retention-days: 90
+          compression-level: 0
           if-no-files-found: error
