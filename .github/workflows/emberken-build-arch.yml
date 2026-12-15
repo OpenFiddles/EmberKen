@@ -86,7 +86,9 @@ permissions:
 jobs:
   kernel:
     name: Kernel ${{ inputs.arch }}${{ inputs.experimental && ' (experimental)' || '' }}
-    runs-on: ubuntu-24.04
+    # arm64 builds natively on GitHub's ARM64 runner; all other archs
+    # stay on the standard x86_64 runner.
+    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 120
     outputs:
       version: ${{ steps.pin.outputs.version }}
@@ -145,7 +147,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
             build-essential bc bison flex libssl-dev libelf-dev \
-            dwarves ccache sccache xz-utils kmod rsync pigz ${{ inputs.apt_packages }}
+            dwarves ccache sccache xz-utils zstd kmod rsync pigz ${{ inputs.apt_packages }}
           sudo chown -R "$(id -u):$(id -g)" ~/.cache/emberken-apt || true
           "${CROSS_COMPILE}gcc" --version | head -1
           ccache --version | head -1
@@ -207,6 +209,25 @@ jobs:
             echo "merging $frag"
             ./scripts/kconfig/merge_config.sh -m .config "$frag"
           done
+          # Debug info is only kept when a config.d fragment actively
+          # requires it (an uncommented CONFIG_DEBUG_INFO=y or
+          # CONFIG_DEBUG_INFO_BTF=y line). Otherwise turn off DWARF debug
+          # info: it is the biggest build-time and artifact-size cost and
+          # no fragment needs it. Add an active line to config.d to bring
+          # BTF/DEBUG_INFO back.
+          if grep -Eq '^CONFIG_DEBUG_INFO(_BTF)?=y' config.d/*.config; then
+            echo "config.d requires DEBUG_INFO; keeping debug info enabled"
+          else
+            echo "config.d does not require DEBUG_INFO; disabling debug info"
+            ./scripts/config --disable DEBUG_INFO --enable DEBUG_INFO_NONE
+          fi
+          # Compress installed modules with ZSTD (smaller than gzip,
+          # faster to decompress than XZ; zstd is installed above).
+          ./scripts/config \
+            --enable MODULE_COMPRESS \
+            --disable MODULE_COMPRESS_GZIP \
+            --disable MODULE_COMPRESS_XZ \
+            --enable MODULE_COMPRESS_ZSTD
           make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" olddefconfig
           # Fail loud if the identity fragment silently didn't stick.
           grep -E '^CONFIG_LOCALVERSION=' .config
@@ -239,6 +260,8 @@ jobs:
           fi
           echo "HOSTCC wrapper: $HOSTCC_WRAPPER"
           BUILD_START=$(date +%s)
+          # One parallel make covers the kernel image, modules and (when
+          # requested) DTBs with -j"$(nproc)".
           TARGETS="${{ inputs.image_target }} modules"
           if [ "${{ inputs.dtbs }}" = "true" ]; then TARGETS="$TARGETS dtbs"; fi
           # Explicit compiler launcher: PATH shims (/usr/lib/ccache)

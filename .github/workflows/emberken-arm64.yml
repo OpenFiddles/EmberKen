@@ -1,6 +1,6 @@
 # EmberKen arm64 kernel build.
 #
-# Cross-build for 64-bit ARM (Magic Board class, phones, Pi 4/5, Vectras/QEMU virt).
+# Native build on ubuntu-24.04-arm for 64-bit ARM (Magic Board class, phones, Pi 4/5, Vectras/QEMU virt).
 #
 # One of four per-arch callers (x86_64 / arm64 / arm / riscv64) with
 # identical triggers, so a push, tag, or manual dispatch of each starts
@@ -42,8 +42,8 @@ jobs:
     with:
       arch: arm64
       kernel_arch: arm64
-      cross_prefix: 'aarch64-linux-gnu-'
-      apt_packages: 'gcc-aarch64-linux-gnu'
+      cross_prefix: ''
+      apt_packages: ''
       defconfig: 'defconfig'
       image_target: Image
       image_path: arch/arm64/boot/Image
