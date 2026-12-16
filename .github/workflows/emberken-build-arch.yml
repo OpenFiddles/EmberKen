@@ -86,9 +86,11 @@ permissions:
 jobs:
   kernel:
     name: Kernel ${{ inputs.arch }}${{ inputs.experimental && ' (experimental)' || '' }}
-    # arm64 builds natively on GitHub's ARM64 runner; all other archs
+    # arm64 and arm (32-bit ARMv7) build on GitHub's ARM64 runner;
+    # 32-bit arm still uses the arm-linux-gnueabihf cross toolchain
+    # (CROSS_COMPILE), but host tools build natively. All other archs
     # stay on the standard x86_64 runner.
-    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    runs-on: ${{ (inputs.arch == 'arm64' || inputs.arch == 'arm') && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 120
     outputs:
       version: ${{ steps.pin.outputs.version }}
@@ -115,31 +117,18 @@ jobs:
           echo "upstream=$UPSTREAM_TAG" >> "$GITHUB_OUTPUT"
           echo "Building linux-$KERNEL_VERSION$LOCALVERSION for ${{ inputs.arch }} (ARCH=$ARCH CROSS_COMPILE=${CROSS_COMPILE:-native})"
 
-      # More caches (cache/speed only, no kernel/config changes):
-      # apt .deb cache covers build deps AND the cross toolchain, so
-      # repeat runs skip re-downloading gcc-<arch> etc. Key carries
-      # arch + kernel version + workflow hash; restore-keys fall back
-      # to the newest compatible cache. Saved with if: always() below
-      # so a failed build still warms the next run.
-      - name: Restore apt/toolchain cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.cache/emberken-apt
-          key: emberken-apt-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-${{ hashFiles('.github/workflows/emberken-build-arch.yml') }}-${{ github.run_id }}
-          restore-keys: |
-            emberken-apt-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-${{ hashFiles('.github/workflows/emberken-build-arch.yml') }}-
-            emberken-apt-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-
-            emberken-apt-${{ inputs.arch }}-
-
+      # Storage budget: GitHub gives each repo 10 GB of Actions cache,
+      # shared by every arch/branch, evicting least-recently-used
+      # entries beyond that. So there is exactly ONE cache entry per
+      # arch (ccache, capped at 1500M => ~6 GB for 4 archs). The old
+      # apt .deb cache and sccache entries were dropped: restoring
+      # debs costs about as much as downloading them, and host tools
+      # are small enough for ccache to handle.
       - name: Install build deps
         run: |
           set -eu
-          mkdir -p ~/.cache/emberken-apt/archives/partial
-          # Keep downloaded .debs in the cached dir; parallel download
-          # queues + pipelining make cold installs faster too.
-          sudo tee /etc/apt/apt.conf.d/99emberken-cache >/dev/null <<EOF
-          Dir::Cache::archives "$HOME/.cache/emberken-apt/archives";
-          APT::Keep-Downloaded-Packages "true";
+          # Parallel download queues + pipelining make installs faster.
+          sudo tee /etc/apt/apt.conf.d/99emberken >/dev/null <<EOF
           Acquire::Queue-Mode "host";
           Acquire::http::Pipeline-Depth "10";
           Acquire::https::Pipeline-Depth "10";
@@ -147,18 +136,9 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
             build-essential bc bison flex libssl-dev libelf-dev \
-            dwarves ccache sccache xz-utils zstd kmod rsync pigz ${{ inputs.apt_packages }}
-          sudo chown -R "$(id -u):$(id -g)" ~/.cache/emberken-apt || true
+            dwarves ccache xz-utils zstd kmod rsync pigz ${{ inputs.apt_packages }}
           "${CROSS_COMPILE}gcc" --version | head -1
           ccache --version | head -1
-          sccache --version || echo "sccache unavailable, host tools fall back to ccache"
-
-      - name: Save apt/toolchain cache
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.cache/emberken-apt
-          key: emberken-apt-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-${{ hashFiles('.github/workflows/emberken-build-arch.yml') }}-${{ github.run_id }}
 
       # ccache, per arch. Restore/save split + run-unique key:
       # actions/cache only saves on an exact-key MISS, so a stable key
@@ -167,8 +147,9 @@ jobs:
       # newest cache, always save the warmed one. Key carries arch +
       # kernel version + config hash (base config, fragments, VERSION)
       # so a config change starts from the closest cache, not a stale
-      # exact match. Explicit save with if: always() also persists
-      # ccache after a failed build, so fixes rebuild warm.
+      # exact match. Every run (push, tag, dispatch) restores; only
+      # runs on main save (see Save ccache), which keeps the cache
+      # quota from filling with one-off entries.
       - name: Restore ccache
         uses: actions/cache/restore@v4
         with:
@@ -178,20 +159,6 @@ jobs:
             emberken-ccache-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-${{ hashFiles('base-alpine-lts.config', 'config.d/*.config', 'VERSION') }}-
             emberken-ccache-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-
             emberken-ccache-${{ inputs.arch }}-
-
-      # sccache alongside ccache: ccache keeps the warm kernel-object
-      # cache (switching wrappers would throw it away and go cold);
-      # sccache handles host tools (HOSTCC) with its own small cache.
-      # If sccache is missing/broken the build falls back to ccache
-      # for HOSTCC -- measured in the build log, never silent.
-      - name: Restore sccache
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.cache/sccache
-          key: emberken-sccache-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-${{ hashFiles('base-alpine-lts.config', 'config.d/*.config', 'VERSION', '.github/workflows/emberken-build-arch.yml') }}-${{ github.run_id }}
-          restore-keys: |
-            emberken-sccache-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-
-            emberken-sccache-${{ inputs.arch }}-
 
       - name: Configure (base/defconfig + Flarium fragments)
         run: |
@@ -254,21 +221,12 @@ jobs:
           CCACHE_SLOPPINESS: time_macros,include_file_mtime,include_file_ctime,file_macro
           CCACHE_BASEDIR: ${{ github.workspace }}
           CCACHE_COMPILERCHECK: content
-          SCCACHE_DIR: /home/runner/.cache/sccache
-          SCCACHE_CACHE_SIZE: 512M
         run: |
           set -eu
-          mkdir -p "$CCACHE_DIR" "$SCCACHE_DIR"
-          ccache --max-size=2G
+          mkdir -p "$CCACHE_DIR"
+          # 4 archs x 1500M ~= 6 GB: fits the 10 GB repo cache quota.
+          ccache --max-size=1500M
           ccache --zero-stats
-          if command -v sccache >/dev/null && sccache --start-server 2>/dev/null; then
-            HOSTCC_WRAPPER="sccache gcc"
-            sccache --zero-stats || true
-          else
-            echo "sccache unavailable; HOSTCC falls back to ccache"
-            HOSTCC_WRAPPER="ccache gcc"
-          fi
-          echo "HOSTCC wrapper: $HOSTCC_WRAPPER"
           BUILD_START=$(date +%s)
           # One parallel make covers the kernel image, modules and (when
           # requested) DTBs with -j"$(nproc)".
@@ -276,26 +234,25 @@ jobs:
           if [ "${{ inputs.dtbs }}" = "true" ]; then TARGETS="$TARGETS dtbs"; fi
           # Explicit compiler launcher: PATH shims (/usr/lib/ccache)
           # are not guaranteed on the runner image, and a silent miss
-          # means a cold build that still looks cached.
+          # means a cold build that still looks cached. Host tools
+          # (HOSTCC) go through ccache too.
           make -j"$(nproc)" ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" \
-            CC="ccache ${CROSS_COMPILE}gcc" HOSTCC="$HOSTCC_WRAPPER" $TARGETS
+            CC="ccache ${CROSS_COMPILE}gcc" HOSTCC="ccache gcc" $TARGETS
           echo "Kernel build seconds: $(( $(date +%s) - BUILD_START ))"
           ccache --show-stats
-          sccache --show-stats || true
+          echo "--- runner disk after build ---"
+          df -h / "$GITHUB_WORKSPACE" || true
+          du -sh "$CCACHE_DIR" || true
 
+      # Save only on main: tag/dispatch runs still restore the warm
+      # cache but never add another multi-GB entry. if: always() keeps
+      # saving after a failed build so fixes rebuild warm.
       - name: Save ccache
-        if: always()
+        if: always() && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: ~/.cache/ccache
           key: emberken-ccache-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-${{ hashFiles('base-alpine-lts.config', 'config.d/*.config', 'VERSION') }}-${{ github.run_id }}
-
-      - name: Save sccache
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.cache/sccache
-          key: emberken-sccache-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-${{ hashFiles('base-alpine-lts.config', 'config.d/*.config', 'VERSION', '.github/workflows/emberken-build-arch.yml') }}-${{ github.run_id }}
 
       - name: Package artifact (${{ inputs.arch }})
         run: |
@@ -307,8 +264,10 @@ jobs:
           mkdir -p out
           cp "${{ inputs.image_path }}" "out/vmlinuz-$REL-$A"
           cp .config "out/config-$REL-$A"
+          # INSTALL_MOD_STRIP=1 strips unneeded symbols from modules
+          # (before signing/compression): smaller tarball, faster pack.
           make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" \
-            modules_install INSTALL_MOD_PATH="$PWD/out/modules-root"
+            modules_install INSTALL_MOD_STRIP=1 INSTALL_MOD_PATH="$PWD/out/modules-root"
           tar -C out/modules-root -I 'pigz -1' -cf "out/modules-$REL-$A.tar.gz" lib/modules
           rm -rf out/modules-root
           FILES="vmlinuz-$REL-$A modules-$REL-$A.tar.gz config-$REL-$A"
@@ -336,17 +295,18 @@ jobs:
           fi
           cat "SHA256SUMS-$A"
           ls -lh
+          echo "--- runner disk after packaging ---"
+          df -h / "$GITHUB_WORKSPACE" || true
 
       - name: Upload kernel artifact (${{ inputs.arch }})
         uses: actions/upload-artifact@v4
         with:
           name: emberken-kernel-${{ steps.pin.outputs.version }}${{ steps.pin.outputs.localversion }}-${{ inputs.arch }}
           path: out/
-          # Don't lose anything: max retention; release assets are the
-          # permanent copy, artifacts survive 90 days even if the
-          # release job fails. compression-level 0: payloads are
-          # already compressed (bzImage/Image, .tar.gz), recompressing
-          # only burns upload time.
-          retention-days: 90
+          # Release assets are the permanent copy; artifacts are only
+          # a 14-day safety net if the release job fails.
+          # compression-level 0: payloads are already compressed
+          # (bzImage/Image, .tar.gz), recompressing only burns upload time.
+          retention-days: 14
           compression-level: 0
           if-no-files-found: error
