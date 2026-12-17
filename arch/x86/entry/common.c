@@ -21,6 +21,11 @@
 #include <linux/uaccess.h>
 #include <linux/init.h>
 #include <linux/ember_personality.h>
+#include <linux/limits.h>
+
+#ifdef CONFIG_EMBER_NT
+extern long ember_nt_ext_syscall(const struct pt_regs *regs, unsigned int nr);
+#endif
 #include <linux/emberken_macos.h>
 
 #include <asm/apic.h>
@@ -53,6 +58,14 @@ static __always_inline bool do_syscall_x64(struct pt_regs *regs, int nr)
 	 * and all normal Linux tasks skip this branch and run unchanged.
 	 */
 	if (unlikely(ember_task_is_nt(current))) {
+#ifdef CONFIG_EMBER_NT
+		long ext = ember_nt_ext_syscall(regs, unr);
+
+		if (ext != LONG_MIN) {
+			regs->ax = ext;
+			return true;
+		}
+#endif
 		regs->ax = ember_nt_syscall(regs, unr);
 		return true;
 	}
