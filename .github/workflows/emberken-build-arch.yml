@@ -147,11 +147,10 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
             build-essential bc bison flex libssl-dev libelf-dev \
-            dwarves ccache sccache xz-utils zstd kmod rsync pigz ${{ inputs.apt_packages }}
+            dwarves ccache xz-utils zstd kmod rsync pigz ${{ inputs.apt_packages }}
           sudo chown -R "$(id -u):$(id -g)" ~/.cache/emberken-apt || true
           "${CROSS_COMPILE}gcc" --version | head -1
           ccache --version | head -1
-          sccache --version || echo "sccache unavailable, host tools fall back to ccache"
 
       # Rust toolchain for the in-kernel Rust syscall personality layer
       # (config.d/20-rust-ready.config). kernel.org's prebuilt LLVM+Rust
@@ -210,20 +209,6 @@ jobs:
             emberken-ccache-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-${{ hashFiles('base-alpine-lts.config', 'config.d/*.config', 'VERSION') }}-
             emberken-ccache-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-
             emberken-ccache-${{ inputs.arch }}-
-
-      # sccache alongside ccache: ccache keeps the warm kernel-object
-      # cache (switching wrappers would throw it away and go cold);
-      # sccache handles host tools (HOSTCC) with its own small cache.
-      # If sccache is missing/broken the build falls back to ccache
-      # for HOSTCC -- measured in the build log, never silent.
-      - name: Restore sccache
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.cache/sccache
-          key: emberken-sccache-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-${{ hashFiles('base-alpine-lts.config', 'config.d/*.config', 'VERSION', '.github/workflows/emberken-build-arch.yml') }}-${{ github.run_id }}
-          restore-keys: |
-            emberken-sccache-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-
-            emberken-sccache-${{ inputs.arch }}-
 
       - name: Configure (base/defconfig + Flarium fragments)
         run: |
@@ -291,20 +276,15 @@ jobs:
           CCACHE_SLOPPINESS: time_macros,include_file_mtime,include_file_ctime,file_macro
           CCACHE_BASEDIR: ${{ github.workspace }}
           CCACHE_COMPILERCHECK: content
-          SCCACHE_DIR: /home/runner/.cache/sccache
-          SCCACHE_CACHE_SIZE: 512M
         run: |
           set -eu
-          mkdir -p "$CCACHE_DIR" "$SCCACHE_DIR"
+          mkdir -p "$CCACHE_DIR"
           ccache --max-size=2G
           ccache --zero-stats
-          if command -v sccache >/dev/null && sccache --start-server 2>/dev/null; then
-            HOSTCC_WRAPPER="sccache gcc"
-            sccache --zero-stats || true
-          else
-            echo "sccache unavailable; HOSTCC falls back to ccache"
-            HOSTCC_WRAPPER="ccache gcc"
-          fi
+          # Host tools (kconfig, fixdep, ...) use plain gcc, never sccache.
+          # A restored sccache hit returns the cached .o without creating
+          # the matching .d file, so fixdep fails on scripts/kconfig/*.o.d.
+          HOSTCC_WRAPPER="gcc"
           echo "HOSTCC wrapper: $HOSTCC_WRAPPER"
           BUILD_START=$(date +%s)
           # One parallel make covers the kernel image, modules and (when
@@ -318,7 +298,6 @@ jobs:
             CC="ccache ${CROSS_COMPILE}gcc" HOSTCC="$HOSTCC_WRAPPER" $TARGETS
           echo "Kernel build seconds: $(( $(date +%s) - BUILD_START ))"
           ccache --show-stats
-          sccache --show-stats || true
 
       - name: Save ccache
         if: always()
@@ -326,13 +305,6 @@ jobs:
         with:
           path: ~/.cache/ccache
           key: emberken-ccache-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-${{ hashFiles('base-alpine-lts.config', 'config.d/*.config', 'VERSION') }}-${{ github.run_id }}
-
-      - name: Save sccache
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.cache/sccache
-          key: emberken-sccache-${{ inputs.arch }}-${{ steps.pin.outputs.version }}-${{ hashFiles('base-alpine-lts.config', 'config.d/*.config', 'VERSION', '.github/workflows/emberken-build-arch.yml') }}-${{ github.run_id }}
 
       - name: Package artifact (${{ inputs.arch }})
         run: |
