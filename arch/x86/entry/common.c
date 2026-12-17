@@ -21,6 +21,7 @@
 #include <linux/uaccess.h>
 #include <linux/init.h>
 #include <linux/ember_personality.h>
+#include <linux/emberken_macos.h>
 
 #include <asm/apic.h>
 #include <asm/desc.h>
@@ -37,6 +38,9 @@
 
 static __always_inline bool do_syscall_x64(struct pt_regs *regs, int nr)
 {
+	if (unlikely(emberken_macos_syscall(regs, nr)))
+		return true;
+
 	/*
 	 * Convert negative numbers to very high and thus out of range
 	 * numbers for comparisons.
@@ -199,11 +203,11 @@ static __always_inline bool int80_is_external(void)
  *
  * This entry point can be used by 32-bit and 64-bit programs to perform
  * 32-bit system calls.  Instances of INT $0x80 can be found inline in
- * various programs and libraries.  It is also used by the vDSO's
- * __kernel_vsyscall fallback for hardware that doesn't support a faster
- * entry method.  Restarted 32-bit system calls also fall back to INT
- * $0x80 regardless of what instruction was originally used to do the
- * system call.
+ * various parts of libc and might be used by 32-bit programs.  It is also
+ * used by the vDSO's __kernel_vsyscall fallback for hardware that doesn't
+ * support a faster entry method.  Restarted 32-bit system calls also fall
+ * back to INT $0x80 regardless of which instruction was originally used to
+ * perform the system call.
  *
  * This is considered a slow path.  It is not used by most libc
  * implementations on modern hardware except during process startup.
@@ -280,7 +284,7 @@ __visible noinstr void do_int80_emulation(struct pt_regs *regs)
  * 3) FRED has separate entry flows depending on if the event came from
  *    user space or kernel space, and because the kernel does not use
  *    INT insns, the FRED kernel entry handler fred_entry_from_kernel()
- *    falls through to fred_bad_type() if the event type is
+ *    falls through to fred_bad_type() if the event is
  *    EVENT_TYPE_SWINT, i.e., INT insns. So if the kernel is handling
  *    an INT insn, it can only be from a user level.
  *
