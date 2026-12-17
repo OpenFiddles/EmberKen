@@ -19,8 +19,9 @@ struct pt_regs;
  * The NT personality is stored as one spare high bit in the existing
  * task_struct::personality field (upstream uses bits 0-27 for Linux
  * personality flags), so no task_struct layout change is needed.
+ * Bit 28 is used by the macOS personality in emberken_macos.h.
  */
-#define EMBER_PERSONALITY_NT_BIT	0x10000000u
+#define EMBER_PERSONALITY_NT_BIT	0x20000000u
 
 #ifdef CONFIG_RUST
 

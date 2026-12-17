@@ -20,7 +20,8 @@ use ntdef::*;
 
 /// Spare personality bit meaning "NT syscall table" (EMBER_PERSONALITY_NT_BIT
 /// in include/linux/ember_personality.h, shared with rust/kernel/ember/).
-pub const EMBER_NT_PERSONALITY_BIT: u32 = 0x1000_0000;
+/// Bit 28 is the macOS personality, so NT uses bit 29.
+pub const EMBER_NT_PERSONALITY_BIT: u32 = 0x2000_0000;
 
 /// Sentinel returned from ember_nt_ext_syscall when the original
 /// rust/kernel/ember/nt.rs implementation owns the call.

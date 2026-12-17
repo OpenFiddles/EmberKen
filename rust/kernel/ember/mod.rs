@@ -36,8 +36,9 @@ pub const NT: u8 = 1;
 pub const EMBER_SYSCALL_PERSONALITY: c_ulong = 463;
 
 /// Spare bit in `task_struct::personality` that means "NT syscall table".
-/// Upstream uses bits 0-27 for Linux personality flags.
-pub const NT_BIT: c_ulong = 0x1000_0000;
+/// Upstream uses bits 0-27 for Linux personality flags; bit 28 is the
+/// macOS personality (EMBERKEN_PERSONALITY_MACOS).
+pub const NT_BIT: c_ulong = 0x2000_0000;
 
 const EINVAL: c_long = 22;
 
