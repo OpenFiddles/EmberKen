@@ -153,6 +153,38 @@ jobs:
           ccache --version | head -1
           sccache --version || echo "sccache unavailable, host tools fall back to ccache"
 
+      # Rust toolchain for the in-kernel Rust syscall personality layer
+      # (config.d/20-rust-ready.config). kernel.org's prebuilt LLVM+Rust
+      # bundle provides rustc, rust-src, libclang and cargo; bindgen-cli is
+      # built with cargo. Only x86_64 and arm64 have bundles; the other
+      # archs disable CONFIG_RUST in the Configure step below.
+      - name: Install Rust kernel toolchain
+        if: inputs.arch == 'x86_64' || inputs.arch == 'arm64'
+        run: |
+          set -eu
+          case "${{ inputs.arch }}" in
+            x86_64) TC_URL="https://cdn.kernel.org/pub/tools/llvm/rust/files/llvm-23.1.8-rust-1.100.1-x86_64.tar.xz" ;;
+            arm64)  TC_URL="https://cdn.kernel.org/pub/tools/llvm/rust/files/llvm-23.1.7-rust-1.100.1-aarch64.tar.xz" ;;
+          esac
+          TC_DIR="$HOME/.cache/emberken-rust"
+          mkdir -p "$TC_DIR"
+          if [ ! -x "$TC_DIR/bin/rustc" ]; then
+            curl -fsSL "$TC_URL" | tar -xJ --strip-components=1 -C "$TC_DIR"
+          fi
+          export PATH="$TC_DIR/bin:$HOME/.cargo/bin:$PATH"
+          export CARGO_HOME="$HOME/.cargo"
+          if [ ! -x "$TC_DIR/bin/bindgen" ]; then
+            cargo install bindgen-cli --version 0.73.2 --locked --root "$TC_DIR"
+          fi
+          test -x "$TC_DIR/bin/bindgen"
+          echo "$TC_DIR/bin" >> "$GITHUB_PATH"
+          echo "RUSTC=$TC_DIR/bin/rustc" >> "$GITHUB_ENV"
+          echo "BINDGEN=$TC_DIR/bin/bindgen" >> "$GITHUB_ENV"
+          echo "LIBCLANG_PATH=$TC_DIR/lib" >> "$GITHUB_ENV"
+          echo "RUST_LIB_SRC=$TC_DIR/lib/rustlib/src/rust/library" >> "$GITHUB_ENV"
+          "$TC_DIR/bin/rustc" --version
+          "$TC_DIR/bin/bindgen" --version
+
       - name: Save apt/toolchain cache
         if: always()
         uses: actions/cache/save@v4
@@ -238,6 +270,11 @@ jobs:
             --disable MODULE_COMPRESS_GZIP \
             --disable MODULE_COMPRESS_XZ \
             --enable MODULE_COMPRESS_ZSTD
+          # Rust is only wired up for x86_64 and arm64 (kernel.org toolchain
+          # bundles); keep arm and riscv64 building by disabling it there.
+          if [ "$ARCH" != "x86" ] && [ "$ARCH" != "arm64" ]; then
+            ./scripts/config --disable RUST
+          fi
           make ARCH="$ARCH" CROSS_COMPILE="$CROSS_COMPILE" olddefconfig
           # Fail loud if the identity fragment silently didn't stick.
           grep -E '^CONFIG_LOCALVERSION=' .config
@@ -343,10 +380,10 @@ jobs:
           name: emberken-kernel-${{ steps.pin.outputs.version }}${{ steps.pin.outputs.localversion }}-${{ inputs.arch }}
           path: out/
           # Don't lose anything: max retention; release assets are the
-          # permanent copy, artifacts survive 90 days even if the
-          # release job fails. compression-level 0: payloads are
-          # already compressed (bzImage/Image, .tar.gz), recompressing
-          # only burns upload time.
+          # permanent copy; artifacts survive 90 days even if the release
+          # job fails. compression-level 0: payloads are already
+          # compressed (bzImage/Image, .tar.gz), recompressing only
+          # burns upload time.
           retention-days: 90
           compression-level: 0
           if-no-files-found: error
