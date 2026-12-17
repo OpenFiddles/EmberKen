@@ -147,7 +147,7 @@
 135	common	personality		sys_personality
 136	common	ustat			sys_ustat
 137	common	statfs			sys_statfs
-138	common	fstatfs			sys_fstatfs
+138	common	fstatfs		sys_fstatfs
 139	common	sysfs			sys_sysfs
 140	common	getpriority		sys_getpriority
 141	common	setpriority		sys_setpriority
@@ -386,6 +386,7 @@
 460	common	lsm_set_self_attr	sys_lsm_set_self_attr
 461	common	lsm_list_modules	sys_lsm_list_modules
 462 	common  mseal			sys_mseal
+463	common	ember_syscall_personality	sys_ember_syscall_personality
 
 #
 # Due to a historical design error, certain syscalls are numbered differently
@@ -428,6 +429,6 @@
 544	x32	io_submit		compat_sys_io_submit
 545	x32	execveat		compat_sys_execveat
 546	x32	preadv2			compat_sys_preadv64v2
-547	x32	pwritev2		compat_sys_pwritev64v2
+547	x32	pwritev2			compat_sys_pwritev64v2
 # This is the end of the legacy x32 range.  Numbers 548 and above are
 # not special and are not to be used for x32-specific syscalls.

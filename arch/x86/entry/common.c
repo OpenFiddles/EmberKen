@@ -20,6 +20,7 @@
 #include <linux/syscalls.h>
 #include <linux/uaccess.h>
 #include <linux/init.h>
+#include <linux/ember_personality.h>
 
 #include <asm/apic.h>
 #include <asm/desc.h>
@@ -41,6 +42,16 @@ static __always_inline bool do_syscall_x64(struct pt_regs *regs, int nr)
 	 * numbers for comparisons.
 	 */
 	unsigned int unr = nr;
+
+	/*
+	 * EmberKen: a task in the Windows/NT personality uses the NT x64
+	 * syscall table (RAX = service number, NTSTATUS in RAX). Default
+	 * and all normal Linux tasks skip this branch and run unchanged.
+	 */
+	if (unlikely(ember_task_is_nt(current))) {
+		regs->ax = ember_nt_syscall(regs, unr);
+		return true;
+	}
 
 	if (likely(unr < NR_syscalls)) {
 		unr = array_index_nospec(unr, NR_syscalls);
@@ -362,7 +373,7 @@ static noinstr bool __do_fast_syscall_32(struct pt_regs *regs)
 			 (u32 __user __force *)(unsigned long)(u32)regs->sp);
 	} else {
 		res = get_user(*(u32 *)&regs->bp,
-		       (u32 __user __force *)(unsigned long)(u32)regs->sp);
+			       (u32 __user __force *)(unsigned long)(u32)regs->sp);
 	}
 
 	if (res) {
