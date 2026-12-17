@@ -81,6 +81,7 @@ obj-y			+= usr/
 obj-y			+= arch/$(SRCARCH)/
 obj-y			+= $(ARCH_CORE)
 obj-y			+= kernel/
+obj-$(CONFIG_EMBER_NT)	+= ember/
 obj-y			+= certs/
 obj-y			+= mm/
 obj-y			+= fs/

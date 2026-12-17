@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config EMBER_NT
+	bool "EmberKen native Windows NT kernel layer"
+	depends on X86_64 && RUST
+	help
+	  Per-process Windows NT object/handle table and the NT syscall
+	  implementations for files, events, mutants, semaphores, sections,
+	  process/thread creation and exception basics.  Only processes that
+	  select the NT personality are affected; native Linux processes keep
+	  the normal Linux syscall table.
