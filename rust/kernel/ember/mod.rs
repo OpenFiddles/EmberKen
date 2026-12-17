@@ -25,6 +25,10 @@
 use crate::bindings;
 use crate::ffi::{c_long, c_ulong};
 
+// The NT syscall table reads x86-64 pt_regs fields and CONFIG_EMBER_NT
+// depends on X86_64; only build it there. The personality switch below
+// is architecture-independent.
+#[cfg(target_arch = "x86_64")]
 mod nt;
 
 /// Native Linux syscall table (the default).
