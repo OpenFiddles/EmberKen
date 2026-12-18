@@ -184,6 +184,20 @@ jobs:
           "$TC_DIR/bin/rustc" --version
           "$TC_DIR/bin/bindgen" --version
 
+      - name: Install QEMU compatibility test tools
+        if: inputs.arch == 'x86_64'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            qemu-system-x86 busybox-static cpio
+
+      - name: Install arm64 QEMU Android test tools
+        if: inputs.arch == 'arm64'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            qemu-system-arm busybox-static cpio
+
       - name: Save apt/toolchain cache
         if: always()
         uses: actions/cache/save@v4
@@ -264,6 +278,20 @@ jobs:
           # Fail loud if the identity fragment silently didn't stick.
           grep -E '^CONFIG_LOCALVERSION=' .config
           grep -q 'CONFIG_LOCALVERSION="${{ steps.pin.outputs.localversion }}"' .config
+          # Android runtimes target x86_64 and arm64. Fail rather than
+          # silently shipping an arm64 defconfig without Binder/container
+          # support when the common compatibility fragment is edited.
+          if [ "$ARCH" = "x86" ] || [ "$ARCH" = "arm64" ]; then
+            for option in ANDROID_BINDER_IPC ANDROID_BINDERFS NAMESPACES \
+              UTS_NS IPC_NS USER_NS PID_NS NET_NS CGROUPS CGROUP_PIDS \
+              CGROUP_DEVICE COMPAT BINFMT_MISC; do
+              grep -q "^CONFIG_${option}=y$" .config || {
+                echo "required Android/container option CONFIG_${option} is missing" >&2
+                exit 1
+              }
+            done
+            grep -q '^CONFIG_ANDROID_BINDER_DEVICES="binder,hwbinder,vndbinder"$' .config
+          fi
 
       - name: Build ${{ inputs.image_target }} + modules${{ inputs.dtbs && ' + dtbs' || '' }}
         env:
@@ -298,6 +326,22 @@ jobs:
             CC="ccache ${CROSS_COMPILE}gcc" HOSTCC="$HOSTCC_WRAPPER" $TARGETS
           echo "Kernel build seconds: $(( $(date +%s) - BUILD_START ))"
           ccache --show-stats
+
+      - name: Run compatibility smoke suite in QEMU
+        if: inputs.arch == 'x86_64'
+        env:
+          KERNEL: ${{ inputs.image_path }}
+          BUSYBOX: /usr/bin/busybox
+          OUT: ${{ runner.temp }}/emberken-compat-tests
+        run: bash tools/emberken/compat/run-qemu-suite.sh
+
+      - name: Run Android Binder smoke test in arm64 QEMU
+        if: inputs.arch == 'arm64'
+        env:
+          KERNEL: ${{ inputs.image_path }}
+          BUSYBOX: /usr/bin/busybox
+          OUT: ${{ runner.temp }}/emberken-arm64-android-tests
+        run: bash tools/emberken/compat/run-arm64-android-test.sh
 
       - name: Save ccache
         if: always()

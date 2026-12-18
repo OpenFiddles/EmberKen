@@ -47,9 +47,9 @@ state without adding a kernel module.
 Implemented in:
 
 - `include/uapi/linux/emberken_darling.h` - user ABI
-- `kernel/emberken_darling.c` - implementation (C kernel glue; the
-  kernel's `CONFIG_RUST` is intentionally off in EmberKen, so this is
-  minimal existing-style kernel C, as the issue rules allow)
+- `kernel/emberken_darling.c` - implementation (minimal existing-style C
+  kernel glue; `CONFIG_RUST` is enabled for x86_64 and arm64 for the
+  separate NT personality layer)
 - `kernel/Makefile` - one line to build the new object
 - `docs/darling-kernel-hooks.md` - this document
 - `tools/testing/selftests/emberken/darling_hooks.rs` - Rust test
@@ -103,38 +103,28 @@ Commands:
   use existing `PTRACE_SETREGSET` and `SIGCONT`/`PTRACE_CONT`; this hook
   does not duplicate ptrace.
 
-## Test on a real EmberKen boot
+## Test in QEMU
 
 The test program is `tools/testing/selftests/emberken/darling_hooks.rs`
-(Rust, static musl, no C). It uses raw `syscall(2)` for ioctl so kernel
+(Rust, statically linked). It uses raw `syscall(2)` for ioctl so kernel
 error codes are visible, and checks default-off personality,
 claim/query/release, eventfd notification for fork and exit,
 stopped-child register snapshot, and that a released task is refused
-with `-EACCES`.
+with `-EACCES`. The x86_64 build workflow runs this test in the shared
+QEMU compatibility suite alongside Android Binderfs, the NT PE test, and
+the macOS-personality test.
 
-Build the test program:
-
-```sh
-rustc -O --target x86_64-unknown-linux-musl \
-      -C target-feature=+crt-static \
-      -o darling_hooks_test \
-      tools/testing/selftests/emberken/darling_hooks.rs
-```
-
-Put `darling_hooks_test` and a static busybox in an initramfs, with an
-`/init` that mounts proc/sys/devtmpfs (so `/dev/emberken_darling`
-exists), runs `/darling_hooks_test`, then `exec /bin/sh` on
-`console=ttyS0`. Boot the rebuilt EmberKen x86_64 `bzImage` with QEMU:
+Run the complete x86_64 suite against a built kernel:
 
 ```sh
-qemu-system-x86_64 -kernel arch/x86/boot/bzImage \
-  -initrd initramfs.cpio.gz -append "console=ttyS0 panic=-1" \
-  -nographic -no-reboot -m 512
+KERNEL=/path/to/arch/x86/boot/bzImage \
+BUSYBOX=/path/to/static/busybox \
+bash tools/emberken/compat/run-qemu-suite.sh
 ```
 
-The kernel logs a normal Linux boot, `/init` prints `uname -a`, the
-test prints its check lines ending in `emberken-darling-test: PASS`
-(exit code 0), and then a normal shell runs (`uname -r`, `echo`, etc.).
+The suite requires `rustc`, `make`, a C compiler, `cpio`, a static
+BusyBox, and `qemu-system-x86_64`; it builds all test programs and the
+Binderfs kselftest, then boots them together in an initramfs.
 
 ## What is done and what is not
 

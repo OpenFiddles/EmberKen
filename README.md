@@ -33,6 +33,9 @@ what EmberKen changes versus upstream.
   EmberKen is the base for every future OpenFiddles OS (desktop,
   Mobile, camera, TV); the base stays full, cuts are per profile,
   and AirCake delivers extra modules on demand.
+- **Userland compatibility:** [`docs/userland-compatibility.md`](docs/userland-compatibility.md) —
+  current Android, Windows, and macOS/Darling support boundaries and
+  the QEMU smoke-test coverage.
 
 ## Building
 

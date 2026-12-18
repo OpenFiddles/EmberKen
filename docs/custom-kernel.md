@@ -51,10 +51,11 @@ identity, boot shape, and owning our update cadence. Ranked menu:
    driver is a machine that won't boot. Trim by *profile* (VM image
    vs bare-metal image), never one-size. Build time drops a lot,
    which matters for CI minutes.
-7. **Waydroid/Android apps.** Binder is already `=y`; check
-   `CONFIG_ANDROID_BINDERFS`, ashmem is gone upstream (memfd replaced
-   it) — Waydroid mostly needs binder + PSI + namespaces, which we
-   have. Custom kernel mainly *guarantees* these stay on.
+7. **Waydroid/Android apps.** Binder, Binderfs, and container
+   namespaces are enabled in `config.d/15-android-compat.config` for
+   supported MMU architectures; ashmem is gone upstream (memfd replaced
+   it). CI exercises Binderfs, but a real Waydroid boot and Binder
+   service test are still required before claiming Android app support.
 8. **Filesystems for install targets.** Btrfs (snapshots → the
    rollback story in `docs/update-system.md`), F2FS (flash/eMMC,
    phones), erofs (read-only system image, currently off), exFAT/NTFS3
@@ -65,10 +66,10 @@ identity, boot shape, and owning our update cadence. Ranked menu:
 
 ### Tier 3 — deliberate, later
 
-10. **Rust in kernel** (`CONFIG_RUST`). Needs matched rustc/bindgen/
-    LLVM triplet. Nothing in FlairiumOS uses in-kernel Rust yet;
-    enable when we write our first Rust driver, not before. Fragment
-    is stubbed in `config.d/20-rust-ready.config`.
+10. **Rust in kernel** (`CONFIG_RUST`) is enabled for x86_64 and arm64
+    because the experimental NT personality uses it. CI pins the
+    matching rustc/bindgen/LLVM toolchain. It remains off on arm and
+    riscv64, where the toolchain is not wired up.
 11. **Secure Boot signing.** Module signing already on (ephemeral CI
     key). Real Secure Boot = shim + our MOK key + signing vmlinuz,
     key custody is the hard part, not the config. Lockdown LSM is
