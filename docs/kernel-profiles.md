@@ -33,7 +33,9 @@ Merged in filename order by the workflow (`merge_config.sh`):
 | --- | --- | --- |
 | `config.d/00-branding.config` | all | `-flarium-ember` identity |
 | `config.d/10-desktop.config` | all (for now) | boot shape, zram, built-in storage/virtio |
-| `config.d/20-rust-ready.config` | all | Rust-in-kernel, deliberately off |
+| `config.d/15-android-compat.config` | all supported MMU architectures | Binder/Binderfs and container namespaces |
+| `config.d/20-rust-ready.config` | x86_64 and arm64 | Rust-in-kernel for the NT personality |
+| `config.d/25-windows-nt.config` | x86_64 implementation | Experimental Windows NT syscall personality |
 | `config.d/30-trim-common.config` | all | dead for **every** profile (below) |
 | `config.d/profiles/<name>.config` | one profile | per-device cuts; stubs today |
 

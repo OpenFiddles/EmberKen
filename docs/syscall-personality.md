@@ -36,8 +36,9 @@ syscall(EMBER_SYSCALL_PERSONALITY, EMBER_PERSONALITY_NT);
   whole `task_struct` is copied), so set it while single-threaded.
 
 Storage: one spare high bit of the existing `task_struct::personality`
-field (`EMBER_PERSONALITY_NT_BIT` = `0x10000000`; upstream uses bits 0-27
-for Linux personality flags). No `task_struct` layout change is needed. A
+field (`EMBER_PERSONALITY_NT_BIT` = `0x20000000`; the macOS personality
+uses `0x10000000`, and upstream uses bits 0-27 for Linux personality
+flags). No `task_struct` layout change is needed. A
 task that calls the Linux `personality(2)` syscall before selecting NT may
 clear this bit, like any other personality flag.
 
@@ -91,7 +92,7 @@ table yet; the console handles map directly to the task's Linux fds 0/1/2.
   `EMBERKEN-LINUX-SHELL=LINUX-SHELL-OK`, the PE message, and
   `EMBERKEN-NT-EXIT=42`.
 
-Run it with a built kernel:
+Run the focused NT test with a built kernel:
 
 ```sh
 KERNEL=/path/to/arch/x86/boot/bzImage \
@@ -104,6 +105,12 @@ tools/emberken/nt-personality/run-test.sh
 
 The PE builder and loader are Rust; `run-test.sh` is only test orchestration
 (cpio/initramfs/QEMU), not product code.
+
+The full x86_64 compatibility smoke suite is
+`tools/emberken/compat/run-qemu-suite.sh`. It additionally runs the Android
+Binderfs kselftest, the Darling hooks test, and the macOS-personality
+syscall/Mach/kqueue test. CI runs this suite after building the x86_64
+kernel.
 
 ## Files added and touched
 
