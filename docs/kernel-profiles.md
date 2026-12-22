@@ -37,6 +37,7 @@ Merged in filename order by the workflow (`merge_config.sh`):
 | `config.d/25-windows-nt.config` | x86_64 | Windows NT kernel layer (`CONFIG_EMBER_NT`) |
 | `config.d/26-android-art.config` | all | ART kernel pieces: DMA-BUF heaps + udmabuf (binder already in base; SELinux still an honest gap) |
 | `config.d/27-controllers.config` | all | any-controller built in: USB/HID/xpad/PlayStation/Nintendo/Steam + evdev/joydev/uinput (Bluetooth pads still need the BT module stack) |
+| `config.d/28-radios.config` | all | radio switches built in: rfkill + airplane key + cfg80211, so a blocked radio is visible/unblockable at installer/login (Wi-Fi drivers, mac80211 and BT stay modules) |
 | `config.d/30-trim-common.config` | all | dead for **every** profile (below) |
 | `config.d/profiles/<name>.config` | one profile | per-device cuts; stubs today |
 
