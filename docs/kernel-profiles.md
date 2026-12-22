@@ -40,6 +40,7 @@ Merged in filename order by the workflow (`merge_config.sh`):
 | `config.d/28-radios.config` | all | radio switches built in: rfkill + airplane key + cfg80211, so a blocked radio is visible/unblockable at installer/login (Wi-Fi drivers, mac80211 and BT stay modules) |
 | `config.d/29-self-describing.config` | all | self-describing kernel: `IKCONFIG`/`IKCONFIG_PROC`/`IKHEADERS` built in, so `/proc/config.gz` + `/sys/kernel/kheaders.tar.xz` exist from first boot and AirCake can verify exact-kernel module builds (config+headers size paid on purpose; a too-small profile cuts it in its own fragment) |
 | `config.d/30-trim-common.config` | all | dead for **every** profile (below) |
+| `config.d/31-erofs-livecd.config` | all | EROFS built in: compressed read-only payload filesystem for the LiveCD/BootCD and file-backed `.airp` payload mounts, LZ4 + microLZMA (DEFLATE/ZSTD decoders stay off while upstream marks them experimental; squashfs stays as fallback) |
 | `config.d/profiles/<name>.config` | one profile | per-device cuts; stubs today |
 
 Profile fragments are **not** merged by the current workflow — the
