@@ -45,6 +45,7 @@ Merged in filename order by the workflow (`merge_config.sh`):
 | `config.d/33-root-storage.config` | all | root storage built in: SCSI disk + USB storage/UAS + libata/AHCI + MMC/SDHCI (PCI+ACPI), so a LiveCD stick, SD card or SATA disk root mounts without initramfs module hunting (legacy PATA and SoC MMC hosts stay modules/profile cuts) |
 | `config.d/34-nvme-root.config` | all | NVMe root built in: `BLK_DEV_NVME` (the PCIe driver, not just `NVME_CORE` from 10-desktop), so an NVMe SSD root mounts without initramfs module hunting (NVMe-oF/target stay modules, Apple ANS2 is profile work) |
 | `config.d/35-power-early.config` | all | power early: ACPI AC/battery/button/thermal/fan + WMI/video built in, so the installer can warn on battery, Settings' charge limit finds its knob, and lid/brightness keys work at login (vendor laptop extras, HWMON sensors and platform-profile stay modules/AirCake) |
+| `config.d/36-trackpad-early.config` | all | trackpad early: I2C-HID (ACPI + OF) + HID multitouch + PS/2 mouse built in, so a laptop's own trackpad works at installer/login/LiveCD, not just a plugged-in USB mouse (vendor Elan/Synaptics I2C drivers and per-SoC Intel pinctrl stay modules/profile work) |
 | `config.d/profiles/<name>.config` | one profile | per-device cuts; stubs today |
 
 Profile fragments are **not** merged by the current workflow — the
