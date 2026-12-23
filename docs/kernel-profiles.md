@@ -43,6 +43,7 @@ Merged in filename order by the workflow (`merge_config.sh`):
 | `config.d/31-erofs-livecd.config` | all | EROFS built in: compressed read-only payload filesystem for the LiveCD/BootCD and file-backed `.airp` payload mounts, LZ4 + microLZMA (DEFLATE/ZSTD decoders stay off while upstream marks them experimental; squashfs stays as fallback) |
 | `config.d/32-sched-ext.config` | all | sched-ext (`SCHED_CLASS_EXT`) built in: swappable BPF CPU scheduling policies for gaming latency on little hardware; inert until a policy loads (stock scheduler otherwise), policies ship later as AirCake `.airp` packages, not in the kernel |
 | `config.d/33-root-storage.config` | all | root storage built in: SCSI disk + USB storage/UAS + libata/AHCI + MMC/SDHCI (PCI+ACPI), so a LiveCD stick, SD card or SATA disk root mounts without initramfs module hunting (legacy PATA and SoC MMC hosts stay modules/profile cuts) |
+| `config.d/34-nvme-root.config` | all | NVMe root built in: `BLK_DEV_NVME` (the PCIe driver, not just `NVME_CORE` from 10-desktop), so an NVMe SSD root mounts without initramfs module hunting (NVMe-oF/target stay modules, Apple ANS2 is profile work) |
 | `config.d/profiles/<name>.config` | one profile | per-device cuts; stubs today |
 
 Profile fragments are **not** merged by the current workflow — the
