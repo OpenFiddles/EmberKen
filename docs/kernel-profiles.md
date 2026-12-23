@@ -41,6 +41,7 @@ Merged in filename order by the workflow (`merge_config.sh`):
 | `config.d/29-self-describing.config` | all | self-describing kernel: `IKCONFIG`/`IKCONFIG_PROC`/`IKHEADERS` built in, so `/proc/config.gz` + `/sys/kernel/kheaders.tar.xz` exist from first boot and AirCake can verify exact-kernel module builds (config+headers size paid on purpose; a too-small profile cuts it in its own fragment) |
 | `config.d/30-trim-common.config` | all | dead for **every** profile (below) |
 | `config.d/31-erofs-livecd.config` | all | EROFS built in: compressed read-only payload filesystem for the LiveCD/BootCD and file-backed `.airp` payload mounts, LZ4 + microLZMA (DEFLATE/ZSTD decoders stay off while upstream marks them experimental; squashfs stays as fallback) |
+| `config.d/32-sched-ext.config` | all | sched-ext (`SCHED_CLASS_EXT`) built in: swappable BPF CPU scheduling policies for gaming latency on little hardware; inert until a policy loads (stock scheduler otherwise), policies ship later as AirCake `.airp` packages, not in the kernel |
 | `config.d/profiles/<name>.config` | one profile | per-device cuts; stubs today |
 
 Profile fragments are **not** merged by the current workflow — the
