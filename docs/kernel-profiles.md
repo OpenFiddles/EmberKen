@@ -48,6 +48,7 @@ Merged in filename order by the workflow (`merge_config.sh`):
 | `config.d/36-trackpad-early.config` | all | trackpad early: I2C-HID (ACPI + OF) + HID multitouch + PS/2 mouse built in, so a laptop's own trackpad works at installer/login/LiveCD, not just a plugged-in USB mouse (vendor Elan/Synaptics I2C drivers and per-SoC Intel pinctrl stay modules/profile work) |
 | `config.d/37-wired-early.config` | all | wired early: Intel e1000e + Realtek r8169 + USB CDC/ASIX/RTL8152 Ethernet built in, so the small setup ISO can download over a cable at installer/LiveCD time without module hunting (server/10G NICs and Wi-Fi drivers stay modules/AirCake) |
 | `config.d/38-sound-early.config` | all | sound early: ALSA core + USB audio built in, so Flamer boot/login sounds and installer audio work on a USB headset/dongle/speaker from first boot (HD Audio codecs/DSP firmware and SoC audio stay modules/AirCake; built-in speakers not promised) |
+| `config.d/39-bluetooth-early.config` | all | bluetooth early: BT core + USB/UART HCI + HIDP + UHID built in, so a Bluetooth keyboard/pad/remote can pair at installer/login/LiveCD (closes the gap named in 27/28; RFCOMM/BNEP/SDIO stay modules, radio firmware + BlueZ still required, pairing not promised without them) |
 | `config.d/profiles/<name>.config` | one profile | per-device cuts; stubs today |
 
 Profile fragments are **not** merged by the current workflow — the
