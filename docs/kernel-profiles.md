@@ -50,6 +50,7 @@ Merged in filename order by the workflow (`merge_config.sh`):
 | `config.d/38-sound-early.config` | all | sound early: ALSA core + USB audio built in, so Flamer boot/login sounds and installer audio work on a USB headset/dongle/speaker from first boot (HD Audio codecs/DSP firmware and SoC audio stay modules/AirCake; built-in speakers not promised) |
 | `config.d/39-bluetooth-early.config` | all | bluetooth early: BT core + USB/UART HCI + HIDP + UHID built in, so a Bluetooth keyboard/pad/remote can pair at installer/login/LiveCD (closes the gap named in 27/28; RFCOMM/BNEP/SDIO stay modules, radio firmware + BlueZ still required, pairing not promised without them) |
 | `config.d/40-webcam-early.config` | all | webcam early: V4L2 core + videobuf2 + USB Video Class built in, so a UVC webcam exists at installer/first-login/LiveCD (GSPCA legacy cams and MIPI/IPU internal cameras stay modules/AirCake; userspace camera stack still required) |
+| `config.d/41-rescue-fs-early.config` | all | rescue filesystems built in: exFAT + NTFS3 + ISO9660 + UDF, so the installer/LiveCD can read big USB sticks/SDXC cards, a Windows alongside partition, and install/recovery discs without module hunting (HFSPLUS/XFS and network filesystems stay modules/AirCake; NTFS write stays an installer policy choice, hibernated Windows volumes still refused/read-only) |
 | `config.d/profiles/<name>.config` | one profile | per-device cuts; stubs today |
 
 Profile fragments are **not** merged by the current workflow — the
