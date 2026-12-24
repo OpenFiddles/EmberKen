@@ -52,6 +52,7 @@ Merged in filename order by the workflow (`merge_config.sh`):
 | `config.d/40-webcam-early.config` | all | webcam early: V4L2 core + videobuf2 + USB Video Class built in, so a UVC webcam exists at installer/first-login/LiveCD (GSPCA legacy cams and MIPI/IPU internal cameras stay modules/AirCake; userspace camera stack still required) |
 | `config.d/41-rescue-fs-early.config` | all | rescue filesystems built in: exFAT + NTFS3 + ISO9660 + UDF, so the installer/LiveCD can read big USB sticks/SDXC cards, a Windows alongside partition, and install/recovery discs without module hunting (HFSPLUS/XFS and network filesystems stay modules/AirCake; NTFS write stays an installer policy choice, hibernated Windows volumes still refused/read-only) |
 | `config.d/42-printer-early.config` | all | printer early: USB printer class (`USB_PRINTER`/usblp) built in, so a plugged-in USB printer exists at installer/first-login/LiveCD (parallel-port printing stays cut with PARPORT in 30-trim; network/IPP printing and the print queue are userspace/CUPS, still required) |
+| `config.d/43-usb-serial-early.config` | all | usb serial early: CDC-ACM + usbserial core + CH341/CP210X/FTDI/PL2303 bridges built in, so a maker board / USB-UART dongle tty exists at installer/first-login/LiveCD (niche serial drivers stay modules/AirCake; USB_SERIAL_CONSOLE stays a boot/profile choice; userspace terminal/flasher + permissions still required) |
 | `config.d/profiles/<name>.config` | one profile | per-device cuts; stubs today |
 
 Profile fragments are **not** merged by the current workflow — the
